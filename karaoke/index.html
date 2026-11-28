@@ -444,6 +444,18 @@ document.getElementById("statusForm").addEventListener("submit", async (ev) => {
     let html = "状態：<b>" + esc(STATUS_LABEL[data.status] || data.status) + "</b><br>" +
       esc(data.name) + " さん／" + esc(placeName(data.place)) + "／" +
       esc(data.date) + " " + esc(data.startTime) + "〜（" + esc(data.durationHours) + "時間）";
+    if (["pending", "checking", "waiting"].includes(data.status)) {
+      const fmt = (ds) => {
+        const wd = { Sun: "日", Mon: "月", Tue: "火", Wed: "水", Thu: "木", Fri: "金", Sat: "土" }[weekdayOf(ds)];
+        const p = ds.split("-");
+        return Number(p[1]) + "月" + Number(p[2]) + "日（" + wd + "）";
+      };
+      if (data.confirmBy) {
+        html += "<br>確定予定：" + esc(fmt(data.confirmBy)) + "までに結果が確定します";
+      } else {
+        html += "<br>確定予定：遅くとも" + esc(fmt(addDaysStr(data.date, -1))) + "（予約日の前日）までに結果が確定します";
+      }
+    }
     if (data.bookedDetail) html += "<br>予約内容：" + esc(data.bookedDetail);
     if (data.resultNote) html += "<br>" + esc(data.resultNote);
     if (data.status === "booked") {
