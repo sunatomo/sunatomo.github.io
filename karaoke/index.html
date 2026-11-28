@@ -299,7 +299,7 @@ function onPlaceChanged() {
   if (!p) return;
   document.getElementById("gmapLink").href = p.gmap || "#";
   if (map && p.lat && p.lng) {
-    map.setView([p.lat, p.lng], 15);
+    map.setView([p.lat, p.lng], 12);
     if (markers[id]) markers[id].openPopup();
   }
   refreshTimes();
