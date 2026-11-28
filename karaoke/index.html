@@ -322,7 +322,7 @@ async function init() {
   for (const h of config.durationsHours) {
     const opt = document.createElement("option");
     opt.value = h;
-    opt.textContent = h + "時間";
+    opt.textContent = (h % 1 === 0) ? h + "時間" : Math.floor(h) + "時間30分";
     durSel.appendChild(opt);
   }
   const dateInput = document.getElementById("date");
