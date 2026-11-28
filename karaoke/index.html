@@ -21,6 +21,11 @@
   .hp { position: absolute; left: -9999px; }
   #map { height: 260px; border-radius: 6px; margin-top: 8px; }
   #gmapFrame { width: 100%; height: 220px; border: 0; border-radius: 6px; margin-top: 8px; }
+  table.cal { border-collapse: collapse; width: 100%; font-size: .9rem; margin-top: 8px; }
+  table.cal th, table.cal td { border: 1px solid #cbd5e0; padding: 6px 2px; text-align: center; }
+  table.cal td.ok { cursor: pointer; color: #276749; font-weight: bold; }
+  table.cal td.ng { color: #c53030; background: #fff5f5; }
+  table.cal td.today { background: #ebf8ff; }
 </style>
 </head>
 <body>
@@ -37,6 +42,9 @@
   <div id="map"></div>
   <p class="note"><a id="gmapLink" href="#" target="_blank" rel="noopener">Googleマップで開く</a></p>
   <iframe id="gmapFrame" title="Googleマップ" loading="lazy"></iframe>
+  <h2>空き状況（1週間）</h2>
+  <table class="cal" id="calTable"></table>
+  <p class="note">○をタップすると、その日付と開始時間がフォームにセットされます。長さによっては選べない場合があります（最終チェックは送信時）。店舗の空き状況は毎日12時に更新されます。</p>
   <label>日付
     <input id="date" type="date" required>
   </label>
@@ -61,6 +69,9 @@
 
 <h2>結果の確認・キャンセル</h2>
 <form id="statusForm">
+  <label>保存済みの予約（この端末に保存されます）
+    <select id="savedSel"></select>
+  </label>
   <label>受付番号
     <input id="stId" required autocomplete="off">
   </label>
@@ -177,6 +188,82 @@ function refreshTimes() {
   if (!any && !note.textContent) note.textContent = "この日は選べる時間がありません。";
 }
 
+function addDaysStr(dateStr, days) {
+  const d = new Date(dateStr + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function renderCalendar() {
+  const table = document.getElementById("calTable");
+  const placeId = document.getElementById("place").value;
+  const firstDay = document.getElementById("date").min || jstDate(config.deadlineDaysBefore || 0);
+  const wdNames = { Sun: "日", Mon: "月", Tue: "火", Wed: "水", Thu: "木", Fri: "金", Sat: "土" };
+  let html = "<tr><th>日付</th>";
+  for (const t of config.startTimes) html += "<th>" + esc(t) + "</th>";
+  html += "</tr>";
+  for (let i = 0; i < 7; i++) {
+    const d = addDaysStr(firstDay, i);
+    const label = d.slice(5).replace("-", "/") + "（" + wdNames[weekdayOf(d)] + "）";
+    html += "<tr><th>" + esc(label) + "</th>";
+    for (const t of config.startTimes) {
+      const r = blockedReason(placeId, d, t, 1);
+      if (r) {
+        html += "<td class='ng' title='" + esc(r) + "'>×</td>";
+      } else {
+        html += "<td class='ok' data-date='" + d + "' data-time='" + t + "'>○</td>";
+      }
+    }
+    html += "</tr>";
+  }
+  table.innerHTML = html;
+  table.querySelectorAll("td.ok").forEach((td) => {
+    td.addEventListener("click", () => {
+      const dateInput = document.getElementById("date");
+      dateInput.value = td.dataset.date;
+      refreshTimes();
+      document.getElementById("startTime").value = td.dataset.time;
+      dateInput.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  });
+}
+
+// ---- saved requests in localStorage (this device only) ----
+const LS_KEY = "karaoke-requests-v1";
+function loadSaved() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(LS_KEY) || "[]"); } catch (e) { list = []; }
+  if (!Array.isArray(list)) list = [];
+  // drop entries whose reservation date is more than 7 days in the past
+  const cutoff = addDaysStr(jstDate(0), -7);
+  const kept = list.filter((r) => r && r.date && r.date >= cutoff);
+  if (kept.length !== list.length) {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(kept)); } catch (e) {}
+  }
+  return kept;
+}
+function renderSavedSel() {
+  const sel = document.getElementById("savedSel");
+  const list = loadSaved();
+  sel.innerHTML = "";
+  const opt0 = document.createElement("option");
+  opt0.value = "";
+  opt0.textContent = list.length ? "選択すると受付番号と確認コードが入ります" : "（保存済みの予約はありません）";
+  sel.appendChild(opt0);
+  for (const r of list) {
+    const opt = document.createElement("option");
+    opt.value = r.id;
+    opt.textContent = r.date + " " + r.startTime + " " + placeName(r.place) + "（" + r.name + "）";
+    sel.appendChild(opt);
+  }
+}
+function saveRequest(rec) {
+  const list = loadSaved().filter((r) => r.id !== rec.id);
+  list.unshift(rec);
+  try { localStorage.setItem(LS_KEY, JSON.stringify(list)); } catch (e) {}
+  renderSavedSel();
+}
+
 function onPlaceChanged() {
   const id = document.getElementById("place").value;
   const p = (config.places || []).find((x) => x.id === id);
@@ -189,6 +276,7 @@ function onPlaceChanged() {
     if (markers[id]) markers[id].openPopup();
   }
   refreshTimes();
+  renderCalendar();
 }
 
 async function init() {
@@ -235,6 +323,13 @@ async function init() {
   }
   placeSel.addEventListener("change", onPlaceChanged);
   dateInput.addEventListener("change", refreshTimes);
+  document.getElementById("savedSel").addEventListener("change", (ev) => {
+    const rec = loadSaved().find((r) => r.id === ev.target.value);
+    if (!rec) return;
+    document.getElementById("stId").value = rec.id;
+    document.getElementById("stCode").value = rec.code;
+  });
+  renderSavedSel();
   onPlaceChanged();
 }
 
@@ -279,6 +374,10 @@ document.getElementById("reqForm").addEventListener("submit", async (ev) => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(ERROR_LABEL[data.error] || data.error || "送信に失敗しました");
+    saveRequest({
+      id: data.id, code: data.code, name: body.name, place: body.place,
+      date: body.date, startTime: body.startTime, durationHours: body.durationHours
+    });
     showBox("reqResult",
       "リクエストを受け付けました！<br>" +
       "受付番号：<span class='big'>" + esc(data.id) + "</span><br>" +
