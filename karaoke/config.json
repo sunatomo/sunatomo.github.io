@@ -1,0 +1,1 @@
+{"advanceDays":14,"blocked":[],"bookingRules":{"maxHeldSlots":4,"minBlockMinutes":60,"slotSpacingMinutes":50},"deadlineDaysBefore":1,"durationsHours":[1,2,3],"places":[{"enabled":true,"id":"rokakoen","name":"chocoZAP 芦花公園駅前","rooms":[1,2]}],"startTimes":["18:00","19:00","20:00","21:00","22:00"],"version":1}
