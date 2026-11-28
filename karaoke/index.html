@@ -25,7 +25,7 @@
   table.cal th, table.cal td { border: 1px solid #cbd5e0; padding: 6px 2px; text-align: center; }
   table.cal td.ok { cursor: pointer; color: #276749; font-weight: bold; }
   table.cal td.ng { color: #c53030; background: #fff5f5; }
-  table.cal td.today { background: #ebf8ff; }
+  table.cal td.today, table.cal th.today { background: #ebf8ff; }
 </style>
 </head>
 <body>
@@ -41,7 +41,6 @@
   </label>
   <div id="map"></div>
   <p class="note"><a id="gmapLink" href="#" target="_blank" rel="noopener">Googleマップで開く</a></p>
-  <iframe id="gmapFrame" title="Googleマップ" loading="lazy"></iframe>
   <h2>空き状況（1週間）</h2>
   <table class="cal" id="calTable"></table>
   <p class="note">○をタップすると、その日付と開始時間がフォームにセットされます。長さによっては選べない場合があります（最終チェックは送信時）。店舗の空き状況は毎日12時に更新されます。</p>
@@ -88,6 +87,7 @@
 const API = "https://karaoke-api.karaoke-booking.workers.dev";
 let config = null;
 let map = null;
+let calStart = null;
 const markers = {};
 
 const STATUS_LABEL = {
@@ -197,16 +197,27 @@ function addDaysStr(dateStr, days) {
 function renderCalendar() {
   const table = document.getElementById("calTable");
   const placeId = document.getElementById("place").value;
-  const firstDay = document.getElementById("date").min || jstDate(config.deadlineDaysBefore || 0);
+  const minDate = document.getElementById("date").min || jstDate(config.deadlineDaysBefore || 0);
+  const maxDate = document.getElementById("date").max || jstDate(config.advanceDays || 14);
+  const selected = document.getElementById("date").value;
+  if (!calStart || calStart < minDate) calStart = minDate;
+  if (calStart > maxDate) calStart = maxDate;
   const wdNames = { Sun: "日", Mon: "月", Tue: "火", Wed: "水", Thu: "木", Fri: "金", Sat: "土" };
-  let html = "<tr><th>日付</th>";
-  for (const t of config.startTimes) html += "<th>" + esc(t) + "</th>";
-  html += "</tr>";
-  for (let i = 0; i < 7; i++) {
-    const d = addDaysStr(firstDay, i);
+  const days = [];
+  for (let i = 0; i < 7; i++) days.push(addDaysStr(calStart, i));
+  let html = "<tr><th>時間</th>";
+  for (const d of days) {
     const label = d.slice(5).replace("-", "/") + "（" + wdNames[weekdayOf(d)] + "）";
-    html += "<tr><th>" + esc(label) + "</th>";
-    for (const t of config.startTimes) {
+    html += "<th" + (d === selected ? " class='today'" : "") + ">" + esc(label) + "</th>";
+  }
+  html += "</tr>";
+  for (const t of config.startTimes) {
+    html += "<tr><th>" + esc(t) + "</th>";
+    for (const d of days) {
+      if (d > maxDate) {
+        html += "<td class='ng'>－</td>";
+        continue;
+      }
       const r = blockedReason(placeId, d, t, 1);
       if (r) {
         html += "<td class='ng' title='" + esc(r) + "'>×</td>";
@@ -221,7 +232,9 @@ function renderCalendar() {
     td.addEventListener("click", () => {
       const dateInput = document.getElementById("date");
       dateInput.value = td.dataset.date;
+      calStart = td.dataset.date;
       refreshTimes();
+      renderCalendar();
       document.getElementById("startTime").value = td.dataset.time;
       dateInput.scrollIntoView({ behavior: "smooth", block: "center" });
     });
@@ -264,19 +277,33 @@ function saveRequest(rec) {
   renderSavedSel();
 }
 
+// ---- form prefs in localStorage (nickname / passphrase / last place) ----
+const PREF_KEY = "karaoke-prefs-v1";
+function loadPrefs() {
+  try { return JSON.parse(localStorage.getItem(PREF_KEY) || "{}") || {}; } catch (e) { return {}; }
+}
+function savePrefs() {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify({
+      name: document.getElementById("name").value,
+      passphrase: document.getElementById("passphrase").value,
+      place: document.getElementById("place").value
+    }));
+  } catch (e) {}
+}
+
 function onPlaceChanged() {
   const id = document.getElementById("place").value;
   const p = (config.places || []).find((x) => x.id === id);
   if (!p) return;
   document.getElementById("gmapLink").href = p.gmap || "#";
-  document.getElementById("gmapFrame").src =
-    "https://www.google.com/maps?q=" + encodeURIComponent(p.name) + "&output=embed";
   if (map && p.lat && p.lng) {
     map.setView([p.lat, p.lng], 15);
     if (markers[id]) markers[id].openPopup();
   }
   refreshTimes();
   renderCalendar();
+  savePrefs();
 }
 
 async function init() {
@@ -302,6 +329,15 @@ async function init() {
   dateInput.max = jstDate(config.advanceDays || 14);
   dateInput.value = dateInput.min;
 
+  const prefs = loadPrefs();
+  if (prefs.name) document.getElementById("name").value = prefs.name;
+  if (prefs.passphrase) document.getElementById("passphrase").value = prefs.passphrase;
+  if (prefs.place && [...placeSel.options].some((o) => o.value === prefs.place)) {
+    placeSel.value = prefs.place;
+  }
+  document.getElementById("name").addEventListener("change", savePrefs);
+  document.getElementById("passphrase").addEventListener("change", savePrefs);
+
   if (window.L) {
     map = L.map("map");
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -322,7 +358,11 @@ async function init() {
     if (pts.length) map.fitBounds(pts, { padding: [24, 24] });
   }
   placeSel.addEventListener("change", onPlaceChanged);
-  dateInput.addEventListener("change", refreshTimes);
+  dateInput.addEventListener("change", () => {
+    calStart = dateInput.value;
+    refreshTimes();
+    renderCalendar();
+  });
   document.getElementById("savedSel").addEventListener("change", (ev) => {
     const rec = loadSaved().find((r) => r.id === ev.target.value);
     if (!rec) return;
@@ -378,6 +418,7 @@ document.getElementById("reqForm").addEventListener("submit", async (ev) => {
       id: data.id, code: data.code, name: body.name, place: body.place,
       date: body.date, startTime: body.startTime, durationHours: body.durationHours
     });
+    savePrefs();
     showBox("reqResult",
       "リクエストを受け付けました！<br>" +
       "受付番号：<span class='big'>" + esc(data.id) + "</span><br>" +
