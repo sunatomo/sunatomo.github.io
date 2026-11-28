@@ -299,7 +299,7 @@ function onPlaceChanged() {
   if (!p) return;
   document.getElementById("gmapLink").href = p.gmap || "#";
   if (map && p.lat && p.lng) {
-    map.setView([p.lat, p.lng], 8);
+    map.setView([p.lat, p.lng], 11);
     if (markers[id]) markers[id].openPopup();
   }
   refreshTimes();
@@ -356,7 +356,7 @@ async function init() {
       markers[p.id] = m;
       pts.push([p.lat, p.lng]);
     }
-    if (pts.length) map.fitBounds(pts, { padding: [24, 24], maxZoom: 8 });
+    if (pts.length) map.fitBounds(pts, { padding: [24, 24], maxZoom: 11 });
   }
   placeSel.addEventListener("change", onPlaceChanged);
   dateInput.addEventListener("change", () => {
