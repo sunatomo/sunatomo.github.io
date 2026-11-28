@@ -1,1 +1,103 @@
-{"advanceDays":14,"bookingRules":{"graceMinutes":10,"maxHeldSlots":4,"minBlockMinutes":60,"slotSpacingMinutes":50},"deadlineDaysBefore":1,"durationsHours":[1,2,3],"places":[{"enabled":true,"gmap":"https://www.google.com/maps/search/?api=1&query=chocoZAP+%E8%8A%A6%E8%8A%B1%E5%85%AC%E5%9C%92%E9%A7%85%E5%89%8D","id":"rokakoen","lat":35.67031,"lng":139.60878,"name":"chocoZAP 芦花公園駅前","rooms":[1,2]},{"enabled":true,"gmap":"https://www.google.com/maps/search/?api=1&query=chocoZAP+%E6%96%B0%E5%AE%BF%E4%B8%89%E4%B8%81%E7%9B%AE","id":"shinjuku-sanchome","lat":35.69163,"lng":139.70559,"name":"chocoZAP 新宿三丁目","rooms":[1,2]},{"enabled":true,"gmap":"https://www.google.com/maps/search/?api=1&query=chocoZAP+%E6%9B%99%E6%A9%8B%E7%89%87%E7%94%BA","id":"akebonobashi","lat":35.693,"lng":139.72,"name":"chocoZAP 曙橋片町","rooms":[1]},{"enabled":true,"gmap":"https://www.google.com/maps/search/?api=1&query=chocoZAP+%E5%90%91%E3%83%B6%E4%B8%B3%E9%81%8A%E5%9C%92%E5%8C%97%E5%8F%A3","id":"noborito","lat":35.6209,"lng":139.566,"name":"chocoZAP 向ヶ丘遊園北口（登戸）","rooms":[1,2]}],"startTimes":["18:00","19:00","20:00","21:00","22:00"],"unavailable":{"self":{"dates":[{"from":"2026-12-30","label":"年末年始","to":"2027-01-04"}],"weekly":[{"days":["Mon","Tue","Wed","Thu","Fri"],"from":"00:00","label":"平日昼間","to":"19:00"}]},"store":{"akebonobashi":[],"noborito":[],"rokakoen":[],"shinjuku-sanchome":[]}},"version":2}
+{
+  "advanceDays": 45,
+  "bookingRules": {
+    "graceMinutes": 10,
+    "maxHeldSlots": 4,
+    "minBlockMinutes": 60,
+    "slotSpacingMinutes": 50
+  },
+  "deadlineDaysBefore": 1,
+  "durationsHours": [
+    1,
+    2,
+    3
+  ],
+  "places": [
+    {
+      "enabled": true,
+      "gmap": "https://www.google.com/maps/search/?api=1&query=chocoZAP+%E8%8A%A6%E8%8A%B1%E5%85%AC%E5%9C%92%E9%A7%85%E5%89%8D",
+      "id": "rokakoen",
+      "lat": 35.67031,
+      "lng": 139.60878,
+      "name": "chocoZAP 芦花公園駅前",
+      "rooms": [
+        1,
+        2
+      ]
+    },
+    {
+      "enabled": true,
+      "gmap": "https://www.google.com/maps/search/?api=1&query=chocoZAP+%E6%96%B0%E5%AE%BF%E4%B8%89%E4%B8%81%E7%9B%AE",
+      "id": "shinjuku-sanchome",
+      "lat": 35.69163,
+      "lng": 139.70559,
+      "name": "chocoZAP 新宿三丁目",
+      "rooms": [
+        1,
+        2
+      ]
+    },
+    {
+      "enabled": true,
+      "gmap": "https://www.google.com/maps/search/?api=1&query=chocoZAP+%E6%9B%99%E6%A9%8B%E7%89%87%E7%94%BA",
+      "id": "akebonobashi",
+      "lat": 35.693,
+      "lng": 139.72,
+      "name": "chocoZAP 曙橋片町",
+      "rooms": [
+        1
+      ]
+    },
+    {
+      "enabled": true,
+      "gmap": "https://www.google.com/maps/search/?api=1&query=chocoZAP+%E5%90%91%E3%83%B6%E4%B8%B3%E9%81%8A%E5%9C%92%E5%8C%97%E5%8F%A3",
+      "id": "noborito",
+      "lat": 35.6209,
+      "lng": 139.566,
+      "name": "chocoZAP 向ヶ丘遊園北口（登戸）",
+      "rooms": [
+        1,
+        2
+      ]
+    }
+  ],
+  "startTimes": [
+    "18:00",
+    "19:00",
+    "20:00",
+    "21:00",
+    "22:00"
+  ],
+  "unavailable": {
+    "self": {
+      "dates": [
+        {
+          "from": "2026-12-30",
+          "label": "年末年始",
+          "to": "2027-01-04"
+        }
+      ],
+      "weekly": [
+        {
+          "days": [
+            "Mon",
+            "Tue",
+            "Wed",
+            "Thu",
+            "Fri"
+          ],
+          "from": "00:00",
+          "label": "平日昼間",
+          "to": "19:00"
+        }
+      ]
+    },
+    "store": {
+      "akebonobashi": [],
+      "noborito": [],
+      "rokakoen": [],
+      "shinjuku-sanchome": []
+    }
+  },
+  "version": 2
+}
