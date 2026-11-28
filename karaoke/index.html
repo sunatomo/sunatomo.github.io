@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>カラオケ予約リクエスト</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   body { font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 16px; line-height: 1.6; color: #222; }
   h1 { font-size: 1.3rem; }
@@ -18,6 +19,8 @@
   .error { background: #fff5f5; border: 1px solid #fc8181; padding: 12px; border-radius: 6px; margin-top: 1em; display: none; }
   .big { font-size: 1.2rem; font-weight: bold; word-break: break-all; }
   .hp { position: absolute; left: -9999px; }
+  #map { height: 260px; border-radius: 6px; margin-top: 8px; }
+  #gmapFrame { width: 100%; height: 220px; border: 0; border-radius: 6px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -28,185 +31,302 @@
   <label>ニックネーム
     <input id="name" required maxlength="30" placeholder="例：もふぃん">
   </label>
-  <label>場所
+  <label>場所（地図のピンをタップしても選べます）
     <select id="place"></select>
   </label>
+  <div id="map"></div>
+  <p class="note"><a id="gmapLink" href="#" target="_blank" rel="noopener">Googleマップで開く</a></p>
+  <iframe id="gmapFrame" title="Googleマップ" loading="lazy"></iframe>
   <label>日付
     <input id="date" type="date" required>
   </label>
   <label>開始時間
     <select id="startTime"></select>
   </label>
+  <p class="note" id="blockNote"></p>
   <label>長さ
     <select id="duration"></select>
   </label>
   <label>メモ（任意）
-    <textarea id="note" rows="2" maxlength="200" placeholder="例：2人で行きます"></textarea>
+    <textarea id="note" maxlength="200" rows="2"></textarea>
   </label>
   <label>合言葉
-    <input id="passphrase" required placeholder="教えてもらった合言葉">
+    <input id="passphrase" required autocomplete="off">
   </label>
   <input id="website" class="hp" tabindex="-1" autocomplete="off">
   <button id="submitBtn" type="submit">リクエストを送る</button>
 </form>
-
-<div id="reqResult" class="result"></div>
-<div id="reqError" class="error"></div>
+<div class="result" id="reqResult"></div>
+<div class="error" id="reqError"></div>
 
 <h2>結果の確認・キャンセル</h2>
-<label>受付番号
-  <input id="checkId" placeholder="例：abc123def4">
-</label>
-<label>確認コード
-  <input id="checkCode" placeholder="送信後に表示されたコード">
-</label>
-<button id="checkBtn" type="button">結果を確認する</button>
-<button id="cancelBtn" type="button" style="background:#a0aec0">このリクエストをキャンセルする</button>
-<div id="statusResult" class="result"></div>
-<div id="statusError" class="error"></div>
+<form id="statusForm">
+  <label>受付番号
+    <input id="stId" required autocomplete="off">
+  </label>
+  <label>確認コード
+    <input id="stCode" required autocomplete="off">
+  </label>
+  <button type="submit">確認する</button>
+</form>
+<div class="result" id="stResult"></div>
+<div class="error" id="stError"></div>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const API = "https://karaoke-api.karaoke-booking.workers.dev";
 let config = null;
+let map = null;
+const markers = {};
 
 const STATUS_LABEL = {
-  "pending": "受付中（これから空きを確認します）",
-  "checking": "確認中",
+  "pending": "受付済み（確認待ち）",
+  "checking": "空きを確認中",
   "booked": "予約できました 🎉",
-  "unavailable": "満席などで予約できませんでした",
-  "needs-confirmation": "要相談（内容を確認しています）",
-  "cancel-requested": "キャンセル受付中",
+  "unavailable": "空きがなく予約できませんでした",
+  "needs-confirmation": "確認が必要なため保留中（主催者に連絡してください）",
+  "cancel-requested": "キャンセル受付済み",
   "cancelled": "キャンセル済み",
-  "test-ok": "テスト受付OK"
+  "error": "処理中にエラーがありました",
+  "test-ok": "テスト用レコード"
+};
+const ERROR_LABEL = {
+  "passphrase mismatch": "合言葉が違います",
+  "place is not available": "その場所は選べません",
+  "date is invalid": "日付の形式が正しくありません",
+  "date is out of range": "その日付は受付期間外です",
+  "startTime is not available": "その開始時間は選べません",
+  "duration is not available": "その長さは選べません",
+  "host unavailable on that date": "その日は主催者の都合で開催できません",
+  "host unavailable at that time": "その時間帯は主催者の都合で開催できません",
+  "that date is blocked at this store": "その日はその店舗で開催できません",
+  "that time is blocked at this store": "その時間はその店舗で開催できません",
+  "already booked via this site at that time": "その時間帯は、このサイト経由で別の予約がすでに確定しています",
+  "name is invalid": "ニックネームを入力してください（30文字まで）",
+  "note is too long": "メモは200文字までです",
+  "not found": "受付番号が見つかりません",
+  "code mismatch": "確認コードが違います"
 };
 
+function toMin(hhmm) {
+  const p = String(hhmm).split(":");
+  return Number(p[0]) * 60 + Number(p[1]);
+}
+function weekdayOf(dateStr) {
+  const d = new Date(dateStr + "T12:00:00Z");
+  return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()];
+}
 function jstDate(offsetDays) {
   const d = new Date(Date.now() + 9 * 3600 * 1000 + offsetDays * 86400 * 1000);
   return d.toISOString().slice(0, 10);
 }
 
-function blockedTimes(placeId, date) {
-  const out = new Set();
-  let allBlocked = false;
-  for (const b of (config.blocked || [])) {
-    if (b.place !== placeId || b.date !== date) continue;
-    if (!b.times || b.times.length === 0) allBlocked = true;
-    else b.times.forEach(t => out.add(t));
+// returns a reason string if the (place, date, startTime) combo is blocked
+// by self/store rules, else null. durationHours matters for self weekly rules.
+function blockedReason(placeId, dateStr, startTime, durationHours) {
+  const un = (config && config.unavailable) || {};
+  const self = un.self || {};
+  for (const d of self.dates || []) {
+    if (dateStr >= d.from && dateStr <= d.to) return "主催者の都合で開催できません";
   }
-  return { allBlocked, times: out };
+  if (startTime) {
+    const s = toMin(startTime);
+    const e = s + (durationHours || 1) * 60;
+    const wd = weekdayOf(dateStr);
+    for (const w of self.weekly || []) {
+      if ((w.days || []).includes(wd) && s < toMin(w.to) && e > toMin(w.from)) {
+        return "主催者の都合で開催できません";
+      }
+    }
+    for (const b of ((un.store || {})[placeId] || [])) {
+      if (b.date !== dateStr) continue;
+      if (!b.times || b.times.length === 0) return "その店舗はその日開催できません";
+      if (b.times.includes(startTime)) return "その時間はその店舗で開催できません";
+    }
+  }
+  return null;
 }
 
 function refreshTimes() {
   const placeId = document.getElementById("place").value;
-  const date = document.getElementById("date").value;
+  const dateStr = document.getElementById("date").value;
   const sel = document.getElementById("startTime");
-  const { allBlocked, times } = blockedTimes(placeId, date);
+  const note = document.getElementById("blockNote");
   sel.innerHTML = "";
+  note.textContent = "";
+  if (!dateStr) return;
+  // if the whole date is blocked by a self date range, say so
+  const self = ((config.unavailable || {}).self) || {};
+  for (const d of self.dates || []) {
+    if (dateStr >= d.from && dateStr <= d.to) {
+      note.textContent = "この日は主催者の都合で開催できません。";
+    }
+  }
+  let any = false;
   for (const t of config.startTimes) {
+    // use the shortest duration for the option-level check; the worker
+    // re-checks with the chosen duration at submit time
+    const r = blockedReason(placeId, dateStr, t, 1);
     const opt = document.createElement("option");
-    opt.value = t; opt.textContent = t;
-    if (allBlocked || times.has(t)) { opt.disabled = true; opt.textContent = t + "（×）"; }
+    opt.value = t;
+    opt.textContent = r ? t + "（不可）" : t;
+    opt.disabled = !!r;
+    if (!r) any = true;
     sel.appendChild(opt);
   }
+  if (!any && !note.textContent) note.textContent = "この日は選べる時間がありません。";
+}
+
+function onPlaceChanged() {
+  const id = document.getElementById("place").value;
+  const p = (config.places || []).find((x) => x.id === id);
+  if (!p) return;
+  document.getElementById("gmapLink").href = p.gmap || "#";
+  document.getElementById("gmapFrame").src =
+    "https://www.google.com/maps?q=" + encodeURIComponent(p.name) + "&output=embed";
+  if (map && p.lat && p.lng) {
+    map.setView([p.lat, p.lng], 15);
+    if (markers[id]) markers[id].openPopup();
+  }
+  refreshTimes();
 }
 
 async function init() {
-  config = await (await fetch("config.json")).json();
+  const res = await fetch("config.json", { cache: "no-store" });
+  config = await res.json();
   const placeSel = document.getElementById("place");
   for (const p of config.places) {
     if (!p.enabled) continue;
     const opt = document.createElement("option");
-    opt.value = p.id; opt.textContent = p.name;
+    opt.value = p.id;
+    opt.textContent = p.name;
     placeSel.appendChild(opt);
+  }
+  const durSel = document.getElementById("duration");
+  for (const h of config.durationsHours) {
+    const opt = document.createElement("option");
+    opt.value = h;
+    opt.textContent = h + "時間";
+    durSel.appendChild(opt);
   }
   const dateInput = document.getElementById("date");
   dateInput.min = jstDate(config.deadlineDaysBefore || 0);
   dateInput.max = jstDate(config.advanceDays || 14);
   dateInput.value = dateInput.min;
-  const durSel = document.getElementById("duration");
-  for (const h of config.durationsHours) {
-    const opt = document.createElement("option");
-    opt.value = h; opt.textContent = h + "時間くらい";
-    durSel.appendChild(opt);
+
+  if (window.L) {
+    map = L.map("map");
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19
+    }).addTo(map);
+    const pts = [];
+    for (const p of config.places) {
+      if (!p.enabled || !p.lat || !p.lng) continue;
+      const m = L.marker([p.lat, p.lng]).addTo(map).bindPopup(p.name);
+      m.on("click", () => {
+        placeSel.value = p.id;
+        onPlaceChanged();
+      });
+      markers[p.id] = m;
+      pts.push([p.lat, p.lng]);
+    }
+    if (pts.length) map.fitBounds(pts, { padding: [24, 24] });
   }
+  placeSel.addEventListener("change", onPlaceChanged);
   dateInput.addEventListener("change", refreshTimes);
-  placeSel.addEventListener("change", refreshTimes);
-  refreshTimes();
+  onPlaceChanged();
 }
 
-document.getElementById("reqForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
+function showBox(id, html) {
+  const el = document.getElementById(id);
+  el.innerHTML = html;
+  el.style.display = "block";
+}
+function hideBox(id) {
+  document.getElementById(id).style.display = "none";
+}
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+function placeName(id) {
+  const p = ((config && config.places) || []).find((x) => x.id === id);
+  return p ? p.name : id;
+}
+
+document.getElementById("reqForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  hideBox("reqResult"); hideBox("reqError");
   const btn = document.getElementById("submitBtn");
-  const errBox = document.getElementById("reqError");
-  const resBox = document.getElementById("reqResult");
-  errBox.style.display = "none"; resBox.style.display = "none";
-  btn.disabled = true; btn.textContent = "送信中…";
+  btn.disabled = true;
   try {
+    const body = {
+      name: document.getElementById("name").value.trim(),
+      place: document.getElementById("place").value,
+      date: document.getElementById("date").value,
+      startTime: document.getElementById("startTime").value,
+      durationHours: Number(document.getElementById("duration").value),
+      note: document.getElementById("note").value.trim(),
+      passphrase: document.getElementById("passphrase").value,
+      website: document.getElementById("website").value
+    };
     const res = await fetch(API + "/api/request", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        passphrase: document.getElementById("passphrase").value,
-        name: document.getElementById("name").value,
-        place: document.getElementById("place").value,
-        date: document.getElementById("date").value,
-        startTime: document.getElementById("startTime").value,
-        durationHours: Number(document.getElementById("duration").value),
-        note: document.getElementById("note").value,
-        website: document.getElementById("website").value
-      })
+      body: JSON.stringify(body)
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error === "passphrase mismatch" ? "合言葉が違います" : "送信できませんでした（" + (data.error || res.status) + "）");
-    resBox.innerHTML = "リクエストを受け付けました。<br>受付番号：<span class='big'>" + data.id + "</span><br>確認コード：<span class='big'>" + data.code + "</span><br><span class='note'>この2つは結果確認に必要です。メモしておいてください。</span>";
-    resBox.style.display = "block";
-    document.getElementById("checkId").value = data.id;
-    document.getElementById("checkCode").value = data.code;
-  } catch (err) {
-    errBox.textContent = err.message;
-    errBox.style.display = "block";
+    if (!res.ok) throw new Error(ERROR_LABEL[data.error] || data.error || "送信に失敗しました");
+    showBox("reqResult",
+      "リクエストを受け付けました！<br>" +
+      "受付番号：<span class='big'>" + esc(data.id) + "</span><br>" +
+      "確認コード：<span class='big'>" + esc(data.code) + "</span><br>" +
+      "この2つは結果確認とキャンセルに必要です。スクリーンショット等で必ず控えてください。");
+  } catch (e) {
+    showBox("reqError", esc(e.message));
   } finally {
-    btn.disabled = false; btn.textContent = "リクエストを送る";
+    btn.disabled = false;
   }
 });
 
-async function checkStatus(cancel) {
-  const errBox = document.getElementById("statusError");
-  const resBox = document.getElementById("statusResult");
-  errBox.style.display = "none"; resBox.style.display = "none";
-  const id = document.getElementById("checkId").value.trim();
-  const code = document.getElementById("checkCode").value.trim();
+document.getElementById("statusForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  hideBox("stResult"); hideBox("stError");
+  const id = document.getElementById("stId").value.trim();
+  const code = document.getElementById("stCode").value.trim();
   try {
-    if (cancel) {
-      const res = await fetch(API + "/api/cancel", {
+    const res = await fetch(API + "/api/status?id=" + encodeURIComponent(id) + "&code=" + encodeURIComponent(code));
+    const data = await res.json();
+    if (!res.ok) throw new Error(ERROR_LABEL[data.error] || data.error || "確認に失敗しました");
+    let html = "状態：<b>" + esc(STATUS_LABEL[data.status] || data.status) + "</b><br>" +
+      esc(data.name) + " さん／" + esc(placeName(data.place)) + "／" +
+      esc(data.date) + " " + esc(data.startTime) + "〜（" + esc(data.durationHours) + "時間）";
+    if (data.bookedDetail) html += "<br>予約内容：" + esc(data.bookedDetail);
+    if (data.resultNote) html += "<br>" + esc(data.resultNote);
+    if (data.status === "booked") {
+      html += "<br><button type='button' id='cancelBtn'>この予約をキャンセルする</button>";
+    }
+    showBox("stResult", html);
+    const cb = document.getElementById("cancelBtn");
+    if (cb) cb.addEventListener("click", async () => {
+      if (!confirm("本当にキャンセルしますか？")) return;
+      const r2 = await fetch(API + "/api/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, code })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error("キャンセルできませんでした");
-      resBox.textContent = "状態：" + (STATUS_LABEL[data.status] || data.status);
-      resBox.style.display = "block";
-      return;
-    }
-    const res = await fetch(API + "/api/status?id=" + encodeURIComponent(id) + "&code=" + encodeURIComponent(code));
-    const data = await res.json();
-    if (!res.ok) throw new Error("見つかりませんでした。受付番号と確認コードを確認してください");
-    const placeName = (config.places.find(p => p.id === data.place) || {}).name || data.place;
-    resBox.innerHTML = "状態：<b>" + (STATUS_LABEL[data.status] || data.status) + "</b><br>" +
-      placeName + "／" + data.date + " " + data.startTime + "〜（" + data.durationHours + "時間くらい）" +
-      (data.bookedDetail ? "<br>予約内容：" + data.bookedDetail : "") +
-      (data.resultNote ? "<br>" + data.resultNote : "");
-    resBox.style.display = "block";
-  } catch (err) {
-    errBox.textContent = err.message;
-    errBox.style.display = "block";
+      const d2 = await r2.json();
+      if (!r2.ok) { showBox("stError", esc(ERROR_LABEL[d2.error] || d2.error)); return; }
+      showBox("stResult", "キャンセルを受け付けました。確定まで少し時間がかかります。");
+    });
+  } catch (e) {
+    showBox("stError", esc(e.message));
   }
-}
+});
 
-document.getElementById("checkBtn").addEventListener("click", () => checkStatus(false));
-document.getElementById("cancelBtn").addEventListener("click", () => checkStatus(true));
-init();
+init().catch((e) => showBox("reqError", "読み込みに失敗しました：" + esc(e.message)));
 </script>
 </body>
 </html>
