@@ -474,6 +474,7 @@ function fallbackTranslate(text){
   for(let cl of clauses){
     if(/橋を渡った先の/.test(cl)){ out.push("cross the bridge"); cl=cl.replace(/橋を渡った先の/,""); if(!cl) continue; }
     let m;
+    if(m=cl.match(/(右|左)から\s*([1-5１-５一二三四五])\s*番目の道/)){ out.push("enter the "+ORD_EN[ORD_NUM[m[2]]]+" road from the "+(m[1]==="右"?"right":"left")); continue; }
     if(m=cl.match(/([1-5１-５一二三四五])\s*つ目の(信号|角|交差点)を(右|左)/)){ out.push("turn "+(m[3]==="右"?"right":"left")+" at the "+ORD_EN[ORD_NUM[m[1]]]+" "+(m[2]==="信号"?"traffic light":"corner")); continue; }
     if(m=cl.match(/次の(信号|角|交差点)を(右|左)/)){ out.push("turn "+(m[2]==="右"?"right":"left")+" at the next "+(m[1]==="信号"?"traffic light":"corner")); continue; }
     if(m=cl.match(/(.+?)の前で止ま/)){ const tk=tokenEn(m[1]); out.push("stop in front of the "+(tk||"landmark")); continue; }
@@ -529,6 +530,8 @@ function needleEmulate(en){
     if(/cross/.test(cl) && /(railroad|railway)/.test(cl)){ calls.push({tool:"cross", args:{obstacle:"railroad"}}); continue; }
     if(/cross/.test(cl) && /crosswalk/.test(cl)){ calls.push({tool:"cross", args:{obstacle:"crosswalk"}}); continue; }
     if(/u-turn|turn around/.test(cl)){ calls.push({tool:"turn", args:{direction:"u_turn", at:"now"}}); continue; }
+    if(m=cl.match(/(?:enter|take|go into|turn into)(?: the)? (first|second|third|fourth|fifth) (?:road|street|turning) (?:from|on) the (left|right)/)){ const ord={first:1,second:2,third:3,fourth:4,fifth:5}[m[1]]; calls.push({tool:"turn", args:{direction:m[2], at:"now", nth:ord, nthSide:m[2]}}); continue; }
+    if(m=cl.match(/(first|second|third|fourth|fifth) (?:road|street|turning) (?:from|on) the (left|right)/)){ const ord={first:1,second:2,third:3,fourth:4,fifth:5}[m[1]]; calls.push({tool:"turn", args:{direction:m[2], at:"now", nth:ord, nthSide:m[2]}}); continue; }
     if(m=cl.match(/turn (left|right)(?: at (?:the )?(.+))?/)){ let at="now"; if(m[2]){ at=cornerToken(m[2])||tokenOfEn(m[2])||"next_corner"; } calls.push({tool:"turn", args:{direction:m[1], at}}); continue; }
     if(m=cl.match(/(?:stop|arrive)(?: at| in front of)? (?:the )?(.+)/)){ const tk=tokenOfEn(m[1]); calls.push({tool:"arrive_stop", args:{landmark:tk||"goal"}}); continue; }
     if(/stop/.test(cl)){ calls.push({tool:"arrive_stop", args:{landmark:"goal"}}); continue; }
@@ -559,14 +562,15 @@ function resolveTarget(token){
   if(lm) return {nodeId:lm.nid, kind:"landmark"};
   return {nodeId:null, kind:"unknown", lost:true};
 }
+function relN(t){ if(!t) return 0; if(t.startsWith("second")) return 2; if(t.startsWith("third")) return 3; if(["next_corner","corner","next_traffic_light","traffic_light"].includes(t)) return 1; return 0; }
 function postProcess(calls){
   const q=[];
   const pushMove=(target)=>{ const last=q[q.length-1]; if(last&&last.action==="move_until"&&last.target===target) return; const r=resolveTarget(target); q.push({action:"move_until", target, ...r}); };
   for(const c of calls){
-    if(c.tool==="go_straight"){ pushMove(c.args.target||"next_corner"); }
-    else if(c.tool==="turn"){ const at=c.args.at||"now"; if(at!=="now") pushMove(at==="corner"?"next_corner":at); const r=at!=="now"? resolveTarget(at):{nodeId:null}; q.push({action:"turn", direction:c.args.direction, at, ...r}); }
+    if(c.tool==="go_straight"){ const t=c.args.target||"next_corner"; const n=relN(t); if(n===1) q.push({action:"move_until", target:t, kind:"relative", steps:1}); else if(n>1) q.push({action:"move_until", target:t, kind:"relative", advance:n}); else pushMove(t); }
+    else if(c.tool==="turn"){ if(c.args.nth){ q.push({action:"enter_rank", side:c.args.nthSide||c.args.direction, rank:c.args.nth}); continue; } const at=c.args.at||"now"; const n=relN(at); if(n>1) q.push({action:"move_until", target:at, kind:"relative", steps:n-1}); else if(n===0 && at!=="now") pushMove(at); const r=(n===0&&at!=="now")? resolveTarget(at):{nodeId:null}; q.push({action:"turn", direction:c.args.direction, at, ...r}); }
     else if(c.tool==="cross"){ pushMove(c.args.obstacle); q.push({action:"cross", obstacle:c.args.obstacle, ...resolveTarget(c.args.obstacle)}); }
-    else if(c.tool==="arrive_stop"){ const lm=c.args.landmark||"goal"; pushMove(lm); q.push({action:"arrive_stop", landmark:lm, ...resolveTarget(lm)}); }
+    else if(c.tool==="arrive_stop"){ const lm=c.args.landmark||"goal"; if(lm!=="goal") pushMove(lm); q.push({action:"arrive_stop", landmark:lm, ...resolveTarget(lm)}); }
   }
   return q;
 }
@@ -590,14 +594,13 @@ async function runPipeline(){
   document.getElementById("pipeEn").textContent="翻訳中…（初回はTranslatorモデルのダウンロードで時間がかかることがあります）";
   document.getElementById("pipeRaw").textContent="推論中…";
   document.getElementById("pipeQueue").textContent="生成中…";
-  walkFromText(ja, sim=>{ const chk=document.getElementById("pipeCheck"); if(chk && !chk.innerHTML.includes("テスト")) chk.innerHTML="<b>NPC歩行</b>"+(sim.success?"🎉 クリア！":"失敗（詳細は上の歩行ログ・結果欄）"); });
-  const {normalized, en, via}=await translateStep(ja);
+  const res=await walkFromPipeline(ja, sim=>{ const chk=document.getElementById("pipeCheck"); if(chk && !chk.innerHTML.includes("テスト")) chk.innerHTML="<b>NPC歩行</b>"+(sim.success?"🎉 クリア！":"失敗（詳細は上の歩行ログ・結果欄）"); });
+  if(!res) return null;
+  const {normalized, en, via}=res;
   document.getElementById("pipeNorm").textContent=normalized;
   document.getElementById("pipeEn").textContent="["+via+"] "+en;
-  logTranslation(ja, en, via);
-  const calls=await Needle2.infer(en);
+  const {calls, queue}=res;
   document.getElementById("pipeRaw").textContent=Needle2.rawText(calls)||"（ツール呼び出しなし）";
-  const queue=postProcess(calls);
   document.getElementById("pipeQueue").textContent=JSON.stringify(queue,null,2);
   return {calls, queue};
 }
@@ -621,77 +624,6 @@ function setupGame(){
   const gb=document.getElementById("goBtn"); if(gb){ gb.disabled=false; }
 }
 function signedAngle(h,d){ return Math.atan2(h.x*d.y-h.y*d.x, h.x*d.x+h.y*d.y); } // y-down: positive = right (clockwise)
-function parseDirections(text){
-  const clauses = text.replace(/\n/g,"、").split(/[、。,.；;]+/).map(s=>s.trim()).filter(Boolean);
-  const cues=[];
-  const ordMap={"1":1,"一":1,"first":1,"１":1,"2":2,"二":2,"second":2,"２":2,"3":3,"三":3,"third":3,"３":3,"4":4,"四":4,"fourth":4,"４":4,"5":5,"五":5,"fifth":5,"５":5};
-  for(const cl of clauses){
-    const low=cl.toLowerCase();
-    let landmark=null;
-    for(const name of Object.keys(LANDMARKS_EN)){ if(cl.includes(name) || low.includes(LANDMARKS_EN[name])) { landmark=name; break; } }
-    if(!landmark && (cl.includes("駅")||low.includes("station"))) landmark="駅";
-    let ord=null; const om=low.match(/(first|second|third|fourth|fifth|[1-5１-５一二三四五])\s*(つ目|番目|th|st|nd|rd)?/);
-    if(om && (cl.includes("目")||cl.includes("番")||/first|second|third|fourth|fifth/.test(low))) ord=ordMap[om[1]];
-    const rankR=low.match(/右から\s*([1-5１-５一二三四五])\s*番目/), rankL=low.match(/左から\s*([1-5１-５一二三四五])\s*番目/);
-    if(rankR||rankL){ const nm={"1":1,"１":1,"一":1,"2":2,"２":2,"二":2,"3":3,"３":3,"三":3,"4":4,"４":4,"四":4,"5":5,"５":5,"五":5}; cues.push({type:"rank", side:rankR?"right":"left", rank:nm[(rankR||rankL)[1]]}); continue; }
-    const isRight=/右|right/.test(low), isLeft=/左|left/.test(low);
-    const isBridge=/橋|bridge/.test(low), isCross=/踏切|railway crossing|level crossing/.test(low);
-    const isUturn=/振り返|後ろに戻|u-?turn|turn around/.test(low);
-    const isStop=/止ま|到着|着い|stop|arrive/.test(low) && !isRight && !isLeft;
-    const isStraight=/直進|まっすぐ|真っ直ぐ|直ぐ|直行|straight|forward/.test(low);
-    if(isUturn){ cues.push({type:"uturn"}); continue; }
-    if(isBridge){ cues.push({type:"bridge"}); if(isRight||isLeft) cues.push({type:isRight?"right":"left", landmark, ord}); continue; }
-    if(isCross){ cues.push({type:"crossing"}); if(isRight||isLeft) cues.push({type:isRight?"right":"left", landmark, ord}); continue; }
-    if(isRight||isLeft){ cues.push({type:isRight?"right":"left", landmark, ord}); continue; }
-    if(isStop){ cues.push({type:"stop"}); continue; }
-    if(isStraight){ cues.push(landmark? {type:"straightTo", landmark} : {type:"straight"}); continue; }
-    if(landmark){ cues.push({type:"straightTo", landmark}); continue; }
-  }
-  return cues;
-}
-function cueLabel(c){
-  if(c.type==="straight") return "直進（1ブロック）";
-  if(c.type==="straightTo") return (c.landmark||"目印")+"まで直進";
-  if(c.type==="right"||c.type==="left"){ let s=c.type==="right"?"右折":"左折"; if(c.ord) s=c.ord+"つ目の角で"+s; if(c.landmark) s=c.landmark+"の角で"+s; return s; }
-  if(c.type==="rank") return (c.side==="right"?"右":"左")+"から"+c.rank+"番目の道に入る";
-  if(c.type==="bridge") return "橋を渡るまで直進";
-  if(c.type==="crossing") return "踏切を渡るまで直進";
-  if(c.type==="uturn") return "振り返る";
-  if(c.type==="stop") return "停止";
-  return c.type;
-}
-function simulate(cues){
-  const log=[]; let cur=startId, prev=null, heading={...headingVec}; const pathNodes=[cur];
-  let moves=0; const MAX=48;
-  function edgeDir(from,to){ const A=nodes[from],B=nodes[to]; const dx=B.x-A.x, dy=B.y-A.y; const L=Math.hypot(dx,dy)||1; return {x:dx/L,y:dy/L}; }
-  function candidates(){ return nodes[cur].adj.filter(ad=>ad.to!==prev); }
-  function moveTo(to, why){ const e=nodes[cur].adj.find(ad=>ad.to===to); heading=edgeDir(cur,to); prev=cur; cur=to; pathNodes.push(cur); moves++; log.push(why+" → ノード"+cur+(e&&e.e.bridge?"（橋を渡った）":"")+(e&&e.e.crossing?"（踏切を渡った）":"")); return e; }
-  function stepStraight(){ const cs=candidates(); if(!cs.length) return false; let best=null,bd=-2; for(const ad of cs){ const d=edgeDir(cur,ad.to); const dot=d.x*heading.x+d.y*heading.y; if(dot>bd){ bd=dot; best=ad.to; } } moveTo(best,"直進"); return true; }
-  function exitsByAngle(){ return candidates().map(ad=>({to:ad.to, a:signedAngle(heading, edgeDir(cur,ad.to))})).sort((x,y)=>x.a-y.a); }
-  function stepTurn(side){ const ex=exitsByAngle().filter(e=> side==="right"? e.a>0.05 : e.a<-0.05); if(!ex.length) return false; const chosen = side==="right"? ex[ex.length-1] : ex[0]; moveTo(chosen.to, side==="right"?"一番右の道へ":"一番左の道へ"); return true; }
-  function stepRank(side, rank){ const ex=exitsByAngle(); const ordered = side==="right"? [...ex].reverse() : ex; const chosen=ordered[rank-1]; if(!chosen) return false; moveTo(chosen.to, (side==="right"?"右":"左")+"から"+rank+"番目の道へ"); return true; }
-  function stepUturn(){ if(prev!==null){ moveTo(prev,"振り返る"); return true; } let best=null,bd=2; for(const ad of nodes[cur].adj){ const d=edgeDir(cur,ad.to); const dot=d.x*heading.x+d.y*heading.y; if(dot<bd){ bd=dot; best=ad.to; } } if(best===null) return false; moveTo(best,"振り返る"); return true; }
-  function nodeLandmark(nid){ const m=landmarks.find(m=>m.nid===nid); if(m) return m.name; if(station&&station.nid===nid) return "駅"; return null; }
-  let fail=null, stopped=false;
-  for(const cue of cues){
-    if(moves>MAX){ fail="歩きすぎて力尽きた"; break; }
-    if(cur===goalId) break;
-    if(cue.type==="stop"){ stopped=true; break; }
-    else if(cue.type==="straight"){ if(!stepStraight()){ fail="行き止まりで進めなかった"; break; } }
-    else if(cue.type==="uturn"){ if(!stepUturn()){ fail="振り返れなかった"; break; } }
-    else if(cue.type==="rank"){ if(!stepRank(cue.side, cue.rank)){ fail="その道がなかった"; break; } }
-    else if(cue.type==="right"||cue.type==="left"){
-      if(cue.landmark){ let guard=0; while(nodeLandmark(cur)!==cue.landmark && guard<14){ if(!stepStraight()){ fail="行き止まりで進めなかった"; break; } guard++; if(cur===goalId) break; } if(fail) break; if(nodeLandmark(cur)!==cue.landmark){ fail=cue.landmark+"にたどり着けなかった"; break; } }
-      else if(cue.ord && cue.ord>1){ for(let k=1;k<cue.ord;k++){ if(!stepStraight()){ fail="行き止まりで進めなかった"; break; } if(cur===goalId) break; } if(fail) break; }
-      if(cur!==goalId && !stepTurn(cue.type)){ fail=(cue.type==="right"?"右":"左")+"に曲がる道がなかった"; break; }
-    }
-    else if(cue.type==="straightTo"){ let guard=0; while(nodeLandmark(cur)!==cue.landmark && guard<16){ if(!stepStraight()){ fail="行き止まりで進めなかった"; break; } guard++; if(cur===goalId) break; } if(!fail && nodeLandmark(cur)!==cue.landmark && cur!==goalId){ fail=cue.landmark+"にたどり着けなかった"; break; } }
-    else if(cue.type==="bridge"||cue.type==="crossing"){ const flag=cue.type==="bridge"?"bridge":"crossing"; let crossed=false, guard=0; while(!crossed && guard<14){ const before=cur; if(!stepStraight()){ fail="行き止まりで進めなかった"; break; } const e=nodes[prev].adj.find(ad=>ad.to===cur); if(e&&e.e[flag]) crossed=true; guard++; if(cur===goalId) break; } if(!fail && !crossed && cur!==goalId){ fail=(cue.type==="bridge"?"橋":"踏切")+"にたどり着けなかった"; break; } }
-    if(cur===goalId) break;
-  }
-  const success = cur===goalId;
-  return {success, fail, stopped, cur, pathNodes, log};
-}
 function exampleDirections(){
   // classify each step by which exit the correct road is: straightest / rightmost / leftmost / ranked
   let heading={...headingVec}; let cur=startId, prev=null; const clauses=[];
@@ -744,22 +676,82 @@ async function translateJaEn(text){
   }catch(e){ return null; }
   return null;
 }
-function walkFromText(text, onDone){
+function simulateQueue(queue){
+  const log=[]; let cur=startId, prev=null, heading={...headingVec}; const pathNodes=[cur];
+  let moves=0; const MAX=64;
+  function edgeDir(from,to){ const A=nodes[from],B=nodes[to]; const dx=B.x-A.x, dy=B.y-A.y; const L=Math.hypot(dx,dy)||1; return {x:dx/L,y:dy/L}; }
+  function candidates(){ return nodes[cur].adj.filter(ad=>ad.to!==prev); }
+  function moveTo(to, why){ const e=nodes[cur].adj.find(ad=>ad.to===to); heading=edgeDir(cur,to); prev=cur; cur=to; pathNodes.push(cur); moves++; log.push(why+" → ノード"+cur+(e&&e.e.bridge?"（橋を渡った）":"")+(e&&e.e.crossing?"（踏切を渡った）":"")); return e; }
+  function stepStraight(){ const cs=candidates(); if(!cs.length) return false; let best=null,bd=-2; for(const ad of cs){ const d=edgeDir(cur,ad.to); const dot=d.x*heading.x+d.y*heading.y; if(dot>bd){ bd=dot; best=ad.to; } } moveTo(best,"直進"); return true; }
+  function exitsByAngle(){ return candidates().map(ad=>({to:ad.to, a:signedAngle(heading, edgeDir(cur,ad.to))})).sort((x,y)=>x.a-y.a); }
+  function stepTurn(side){ const ex=exitsByAngle().filter(e=> side==="right"? e.a>0.05 : e.a<-0.05); if(!ex.length) return false; const chosen = side==="right"? ex[ex.length-1] : ex[0]; moveTo(chosen.to, side==="right"?"一番右の道へ":"一番左の道へ"); return true; }
+  function stepRank(side, rank){ const ex=exitsByAngle(); const ordered = side==="right"? [...ex].reverse() : ex; const chosen=ordered[rank-1]; if(!chosen) return false; moveTo(chosen.to, (side==="right"?"右":"左")+"から"+rank+"番目の道へ"); return true; }
+  function stepUturn(){ if(prev!==null){ moveTo(prev,"振り返る"); return true; } let best=null,bd=2; for(const ad of nodes[cur].adj){ const d=edgeDir(cur,ad.to); const dot=d.x*heading.x+d.y*heading.y; if(dot<bd){ bd=dot; best=ad.to; } } if(best===null) return false; moveTo(best,"振り返る"); return true; }
+  function isIntersection(){ return candidates().length>=2; }
+  function advanceToIntersection(){ if(!stepStraight()) return false; let g=0; while(!isIntersection() && candidates().length && cur!==goalId && g<24){ if(!stepStraight()) break; g++; } return true; }
+  function advanceToNode(nid){ let g=0; while(cur!==nid && g<28){ if(!stepStraight()) return cur===nid; g++; if(cur===goalId) break; } return cur===nid; }
+  function incidentEdge(flag){ return nodes[cur].adj.find(ad=>ad.e[flag]); }
+  let fail=null, stopped=false;
+  for(const act of queue){
+    if(moves>MAX){ fail="歩きすぎて力尽きた"; break; }
+    if(cur===goalId) break;
+    if(act.action==="move_until"){
+      if(act.steps){
+        for(let k=0;k<act.steps;k++){ if(!stepStraight()){ fail="行き止まりで進めなかった"; break; } if(cur===goalId) break; }
+        if(fail) break;
+      } else if(act.kind==="relative"){
+        const cnt=act.advance||1;
+        for(let k=0;k<cnt;k++){ if(!advanceToIntersection()){ fail="行き止まりで進めなかった"; break; } if(cur===goalId) break; }
+        if(fail) break;
+      } else if(act.target==="dead_end"||act.target==="end"){
+        let g=0; while(candidates().length && cur!==goalId && g<28){ if(!stepStraight()) break; g++; }
+      } else if(act.kind==="edge"){
+        const flag= act.target==="bridge"? "bridge":"crossing"; let g=0;
+        while(!incidentEdge(flag) && cur!==goalId && g<24){ if(!stepStraight()) break; g++; }
+      } else if(act.nodeId!=null){
+        if(!advanceToNode(act.nodeId) && cur!==goalId){ fail="目印にたどり着けなかった"; break; }
+      } else {
+        advanceToIntersection();
+      }
+    }
+    else if(act.action==="turn"){
+      if(act.direction==="u_turn"){ if(!stepUturn()){ fail="振り返れなかった"; break; } }
+      else if(cur!==goalId && !stepTurn(act.direction)){ fail=(act.direction==="right"?"右":"左")+"に曲がる道がなかった"; break; }
+    }
+    else if(act.action==="enter_rank"){ if(!stepRank(act.side, act.rank)){ fail="その道がなかった"; break; } }
+    else if(act.action==="cross"){
+      const flag= act.obstacle==="bridge"? "bridge" : act.obstacle==="railroad"? "crossing" : null;
+      if(!flag){ if(!stepStraight()){ fail="進めなかった"; break; } }
+      else { const ad=incidentEdge(flag); if(!ad){ fail=(act.obstacle==="bridge"?"橋":"踏切")+"が近くになかった"; break; } moveTo(ad.to, act.obstacle==="bridge"?"橋を渡る":"踏切を渡る"); }
+    }
+    else if(act.action==="arrive_stop"){
+      if(act.lost && cur!==goalId){ fail="目印が地図に見つからず、迷って止まった"; stopped=true; break; }
+      stopped=true; break;
+    }
+    if(cur===goalId) break;
+  }
+  const success = cur===goalId;
+  return {success, fail, stopped, cur, pathNodes, log};
+}
+async function walkFromPipeline(text, onDone){
   if(walking) return null;
-  const cues=parseDirections(text);
-  document.getElementById("cueBox").textContent = cues.length? cues.map((c,i)=>(i+1)+". "+cueLabel(c)).join("\n") : "行動キューを読み取れませんでした";
-  const sim=simulate(cues); lastSim=sim;
+  const rb=document.getElementById("resultBox"); if(rb) rb.innerHTML="<b>結果</b>翻訳と推論をしています…";
+  const {normalized, en, via}=await translateStep(text);
+  logTranslation(text, en, via);
+  const calls=await Needle2.infer(en);
+  const queue=postProcess(calls);
+  document.getElementById("cueBox").textContent = calls.length? calls.map((c,i)=>(i+1)+". "+c.tool+"("+Object.entries(c.args).map(([k,v])=>k+"="+v).join(", ")+")").join("\n") : "ツールコールを読み取れませんでした";
+  const sim=simulateQueue(queue); lastSim=sim;
   document.getElementById("walkLog").textContent = sim.log.length? sim.log.join("\n") : "（移動なし）";
   animateWalk(sim, onDone);
-  return sim;
+  return {normalized, en, via, calls, queue, sim};
 }
 async function runGame(){
   if(submitted || walking) return;
   const ta=document.getElementById("directions"); const text=(ta.value||"").trim();
   if(!text){ document.getElementById("resultBox").innerHTML="<b>結果</b>道順が空です"; return; }
   submitted=true; ta.disabled=true; document.getElementById("goBtn").disabled=true;
-  walkFromText(text);
-  translateStep(text).then(r=>logTranslation(text, r.en, r.via)).catch(()=>{});
+  await walkFromPipeline(text);
 }
 let walkSeq=0;
 function animateWalk(sim, onDone){
