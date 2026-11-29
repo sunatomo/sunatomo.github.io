@@ -762,6 +762,7 @@ function animateWalk(sim, onDone){
     const t=Math.min(1,(ts-t0)/SEG_MS);
     const A=pts[seg], B=pts[seg+1];
     walkPos={x:A.x+(B.x-A.x)*t, y:A.y+(B.y-A.y)*t};
+    const dl=Math.hypot(B.x-A.x, B.y-A.y)||1; headingVec={x:(B.x-A.x)/dl, y:(B.y-A.y)/dl};
     draw(lastInfo);
     if(t>=1){ seg++; t0=null; if(seg>=pts.length-1){ finishWalk(sim, onDone); return; } }
     requestAnimationFrame(frame);
