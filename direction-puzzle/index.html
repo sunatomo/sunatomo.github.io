@@ -521,7 +521,7 @@ function cornerToken(s){
   return null;
 }
 function needleEmulate(en){
-  const calls=[]; const clauses=en.toLowerCase().split(/[,.;]+/).map(s=>s.trim()).filter(Boolean);
+  const calls=[]; const clauses=en.toLowerCase().split(/[,.;]+| and (?=turn|go|cross|stop|arrive|head)/).map(s=>s.trim()).filter(Boolean);
   for(const cl of clauses){
     let m;
     if(m=cl.match(/(.+?) is the goal/)){ const tk=tokenOfEn(m[1]); calls.push({tool:"arrive_stop", args:{landmark:tk||"goal"}}); continue; }
