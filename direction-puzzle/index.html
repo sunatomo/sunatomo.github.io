@@ -809,6 +809,7 @@ let currentSeed=20261126;
 function render(){ const info=generate(currentSeed, document.getElementById("riverSel").value, document.getElementById("railSel").value); lastInfo=info; setupGame(); draw(info); }
 document.getElementById("regen").onclick=()=>{ const ns=Math.floor(Math.random()*90000000)+10000000; document.getElementById("seed").value=ns; currentSeed=ns; render(); };
 document.getElementById("next").onclick=()=>{ currentSeed++; document.getElementById("seed").value=currentSeed; render(); };
+document.getElementById("seed").onchange=()=>{ const v=parseInt(document.getElementById("seed").value,10); if(Number.isFinite(v)){ currentSeed=v; render(); } };
 document.getElementById("riverSel").onchange=render;
 document.getElementById("railSel").onchange=render;
 document.getElementById("showPath").onchange=render;
