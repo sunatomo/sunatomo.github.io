@@ -477,6 +477,9 @@ function fallbackTranslate(text){
     if(m=cl.match(/(右|左)から\s*([1-5１-５一二三四五])\s*番目の道/)){ out.push("enter the "+ORD_EN[ORD_NUM[m[2]]]+" road from the "+(m[1]==="右"?"right":"left")); continue; }
     if(m=cl.match(/([1-5１-５一二三四五])\s*つ目の(信号|角|交差点)を(右|左)/)){ out.push("turn "+(m[3]==="右"?"right":"left")+" at the "+ORD_EN[ORD_NUM[m[1]]]+" "+(m[2]==="信号"?"traffic light":"corner")); continue; }
     if(m=cl.match(/次の(信号|角|交差点)を(右|左)/)){ out.push("turn "+(m[2]==="右"?"right":"left")+" at the next "+(m[1]==="信号"?"traffic light":"corner")); continue; }
+    if(m=cl.match(/(.+?)の交差点を(右|左)/)){ const tk=tokenEn(m[1]); out.push("turn "+(m[2]==="右"?"right":"left")+" at the "+(tk||"corner")); continue; }
+    if(m=cl.match(/交差点を(右|左)/)){ out.push("turn "+(m[1]==="右"?"right":"left")+" at the corner"); continue; }
+    if(m=cl.match(/(右|左)に進/)){ out.push("turn "+(m[1]==="右"?"right":"left")); continue; }
     if(m=cl.match(/(.+?)の前で止ま/)){ const tk=tokenEn(m[1]); out.push("stop in front of the "+(tk||"landmark")); continue; }
     if(m=cl.match(/(.+?)がゴール/)){ const tk=tokenEn(m[1]); out.push("the "+(tk||"landmark")+" is the goal"); continue; }
     if(m=cl.match(/(.+?)で止ま/)){ const tk=tokenEn(m[1]); out.push("stop at the "+(tk||"landmark")); continue; }
@@ -532,6 +535,7 @@ function needleEmulate(en){
     if(/u-turn|turn around/.test(cl)){ calls.push({tool:"turn", args:{direction:"u_turn", at:"now"}}); continue; }
     if(m=cl.match(/(?:enter|take|go into|turn into)(?: the)? (first|second|third|fourth|fifth) (?:road|street|turning) (?:from|on) the (left|right)/)){ const ord={first:1,second:2,third:3,fourth:4,fifth:5}[m[1]]; calls.push({tool:"turn", args:{direction:m[2], at:"now", nth:ord, nthSide:m[2]}}); continue; }
     if(m=cl.match(/(first|second|third|fourth|fifth) (?:road|street|turning) (?:from|on) the (left|right)/)){ const ord={first:1,second:2,third:3,fourth:4,fifth:5}[m[1]]; calls.push({tool:"turn", args:{direction:m[2], at:"now", nth:ord, nthSide:m[2]}}); continue; }
+    if(m=cl.match(/(?:go|head|proceed) (left|right)(?: at (?:the )?(.+))?/)){ let at="now"; if(m[2]){ at=cornerToken(m[2])||tokenOfEn(m[2])||"next_corner"; } calls.push({tool:"turn", args:{direction:m[1], at}}); continue; }
     if(m=cl.match(/turn (left|right)(?: at (?:the )?(.+))?/)){ let at="now"; if(m[2]){ at=cornerToken(m[2])||tokenOfEn(m[2])||"next_corner"; } calls.push({tool:"turn", args:{direction:m[1], at}}); continue; }
     if(m=cl.match(/(?:stop|arrive)(?: at| in front of)? (?:the )?(.+)/)){ const tk=tokenOfEn(m[1]); calls.push({tool:"arrive_stop", args:{landmark:tk||"goal"}}); continue; }
     if(/stop/.test(cl)){ calls.push({tool:"arrive_stop", args:{landmark:"goal"}}); continue; }
