@@ -145,9 +145,12 @@ function blockedReason(placeId, dateStr, startTime, durationHours) {
     const s = toMin(startTime);
     const e = s + (durationHours || 1) * 60;
     const wd = weekdayOf(dateStr);
-    for (const w of self.weekly || []) {
-      if ((w.days || []).includes(wd) && s < toMin(w.to) && e > toMin(w.from)) {
-        return "主催者の都合で開催できません";
+    const isHoliday = ((config && config.holidays) || []).includes(dateStr);
+    if (!isHoliday) {
+      for (const w of self.weekly || []) {
+        if ((w.days || []).includes(wd) && s < toMin(w.to) && e > toMin(w.from)) {
+          return "主催者の都合で開催できません";
+        }
       }
     }
     for (const b of ((un.store || {})[placeId] || [])) {
