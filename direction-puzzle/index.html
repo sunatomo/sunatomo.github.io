@@ -689,7 +689,17 @@ function simulateQueue(queue){
   function stepUturn(){ if(prev!==null){ moveTo(prev,"振り返る"); return true; } let best=null,bd=2; for(const ad of nodes[cur].adj){ const d=edgeDir(cur,ad.to); const dot=d.x*heading.x+d.y*heading.y; if(dot<bd){ bd=dot; best=ad.to; } } if(best===null) return false; moveTo(best,"振り返る"); return true; }
   function isIntersection(){ return candidates().length>=2; }
   function advanceToIntersection(){ if(!stepStraight()) return false; let g=0; while(!isIntersection() && candidates().length && cur!==goalId && g<24){ if(!stepStraight()) break; g++; } return true; }
-  function advanceToNode(nid){ let g=0; while(cur!==nid && g<28){ if(!stepStraight()) return cur===nid; g++; if(cur===goalId) break; } return cur===nid; }
+  function advanceLookingFor(nid){ // no homing: go straight, stop only if the landmark is here or visible at the next node
+    let g=0;
+    while(g<40){
+      if(nid!=null && cur===nid) return true;
+      if(nid!=null){ const adj=nodes[cur].adj.find(ad=>ad.to===nid); if(adj){ moveTo(nid,"目印が見えたので入る"); return true; } }
+      if(!candidates().length) return false;
+      if(!stepStraight()) return false;
+      g++; if(cur===goalId) return nid!=null && cur===nid;
+    }
+    return nid!=null && cur===nid;
+  }
   function incidentEdge(flag){ return nodes[cur].adj.find(ad=>ad.e[flag]); }
   let fail=null, stopped=false;
   for(const act of queue){
@@ -709,7 +719,10 @@ function simulateQueue(queue){
         const flag= act.target==="bridge"? "bridge":"crossing"; let g=0;
         while(!incidentEdge(flag) && cur!==goalId && g<24){ if(!stepStraight()) break; g++; }
       } else if(act.nodeId!=null){
-        if(!advanceToNode(act.nodeId) && cur!==goalId){ fail="目印にたどり着けなかった"; break; }
+        if(!advanceLookingFor(act.nodeId) && cur!==goalId){ fail="まっすぐ進んだが、目印は見つからなかった"; break; }
+        if(cur===act.nodeId) log.push("目印（"+act.target+"）に到着 → ノード"+cur);
+      } else if(act.lost){
+        advanceLookingFor(null); if(cur!==goalId){ fail="まっすぐ進んだが、目印は見つからなかった"; break; }
       } else {
         advanceToIntersection();
       }
