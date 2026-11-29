@@ -109,6 +109,8 @@
       <div class="stat" id="translatedBox" style="display:none"></div>
       <h3>歩行ログ</h3>
       <div class="path" id="walkLog">-</div>
+      <h3>翻訳履歴</h3>
+      <div class="path" id="transLog">まだ翻訳していません</div>
     </div>
   </details>
 
@@ -573,6 +575,14 @@ const TEST_PATTERNS={
   B:{text:"2つ目の信号を左に曲がって、橋を渡った先のコンビニがゴール", tools:["turn","cross","arrive_stop"]},
   C:{text:"突き当たりを左、そのまま道なりに進んで赤い屋根の建物", tools:["turn","go_straight"]},
 };
+const transHistory=[];
+function logTranslation(ja, en, via){
+  const el=document.getElementById("transLog"); if(!el) return;
+  const time=new Date().toLocaleTimeString("ja-JP");
+  transHistory.unshift("["+time+"] "+via+"\n原文: "+ja+"\n英訳: "+en);
+  if(transHistory.length>20) transHistory.pop();
+  el.textContent=transHistory.join("\n---\n");
+}
 async function runPipeline(){
   const ja=document.getElementById("pipeInput").value.trim();
   if(!ja) return null;
@@ -584,6 +594,7 @@ async function runPipeline(){
   const {normalized, en, via}=await translateStep(ja);
   document.getElementById("pipeNorm").textContent=normalized;
   document.getElementById("pipeEn").textContent="["+via+"] "+en;
+  logTranslation(ja, en, via);
   const calls=await Needle2.infer(en);
   document.getElementById("pipeRaw").textContent=Needle2.rawText(calls)||"（ツール呼び出しなし）";
   const queue=postProcess(calls);
@@ -748,6 +759,7 @@ async function runGame(){
   if(!text){ document.getElementById("resultBox").innerHTML="<b>結果</b>道順が空です"; return; }
   submitted=true; ta.disabled=true; document.getElementById("goBtn").disabled=true;
   walkFromText(text);
+  translateStep(text).then(r=>logTranslation(text, r.en, r.via)).catch(()=>{});
 }
 let walkSeq=0;
 function animateWalk(sim, onDone){
