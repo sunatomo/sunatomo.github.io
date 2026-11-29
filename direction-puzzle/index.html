@@ -321,19 +321,40 @@ function drawCharacter(x, y, heading){
   const ctx=document.getElementById("map").getContext("2d");
   const raw=Math.atan2(heading.y, heading.x);
   const snap=Math.round(raw/(Math.PI/8))*(Math.PI/8); // 16 directions
-  ctx.save(); ctx.translate(x, y); ctx.rotate(snap+Math.PI/2); ctx.scale(1.55, 1.55); // local space: figure faces -y
-  // shadow + contrast ring
-  ctx.beginPath(); ctx.ellipse(0, 5, 13, 8, 0, 0, 7); ctx.fillStyle="rgba(0,0,0,0.22)"; ctx.fill();
-  ctx.beginPath(); ctx.arc(0, 0, 14.5, 0, 7); ctx.fillStyle="rgba(255,255,255,0.35)"; ctx.fill();
-  // legs
-  ctx.lineCap="round"; ctx.strokeStyle="#6e7276"; ctx.lineWidth=4.6;
-  ctx.beginPath(); ctx.moveTo(-3.5, 7); ctx.lineTo(-6, 14); ctx.moveTo(3.5, 7); ctx.lineTo(6, 14); ctx.stroke();
-  // arms (angled outward)
-  ctx.beginPath(); ctx.moveTo(-7.5, -2); ctx.lineTo(-12, 5); ctx.moveTo(7.5, -2); ctx.lineTo(12, 5); ctx.stroke();
-  // torso (elongated along facing axis)
-  ctx.beginPath(); ctx.ellipse(0, 2, 8, 11, 0, 0, 7); ctx.fillStyle="#d7dade"; ctx.fill(); ctx.lineWidth=1.8; ctx.strokeStyle="#5f6368"; ctx.stroke();
-  // head (offset toward facing side, clearly separate from torso)
-  ctx.beginPath(); ctx.arc(0, -8.5, 5.8, 0, 7); ctx.fillStyle="#eef0f2"; ctx.fill(); ctx.lineWidth=1.8; ctx.strokeStyle="#5f6368"; ctx.stroke();
+  const ex=Math.cos(snap), ey=Math.sin(snap); // ey>0: toward viewer (front), ey<0: away (back)
+  const side=Math.abs(ex), front=Math.max(0, ey), back=Math.max(0, -ey);
+  const w=12+8*Math.abs(ey); // torso width: wide from front/back, narrow in profile
+  const headX=ex*5;
+  const bodyFill = back>0.4 ? "#c4c8cc" : "#dde0e3";
+  const limbFill = back>0.4 ? "#b2b6ba" : "#c9ccd1";
+  const outline="#6b7075";
+  ctx.save(); ctx.translate(x, y); // origin at the feet
+  // ground shadow
+  ctx.beginPath(); ctx.ellipse(0, 1, 12, 4, 0, 0, 7); ctx.fillStyle="rgba(0,0,0,0.25)"; ctx.fill();
+  ctx.lineCap="round";
+  // legs (profile: scissored; front/back: side by side)
+  const spread=2+4*Math.abs(ey);
+  ctx.strokeStyle=outline; ctx.lineWidth=7.5;
+  ctx.beginPath(); ctx.moveTo(-spread, -20); ctx.lineTo(-spread-ex*2, -2); ctx.moveTo(spread, -20); ctx.lineTo(spread+ex*3, -2); ctx.stroke();
+  ctx.strokeStyle=limbFill; ctx.lineWidth=5.5;
+  ctx.beginPath(); ctx.moveTo(-spread, -20); ctx.lineTo(-spread-ex*2, -2); ctx.moveTo(spread, -20); ctx.lineTo(spread+ex*3, -2); ctx.stroke();
+  // far arm (profile: hidden-ish behind torso)
+  if(side<0.8){ ctx.strokeStyle=outline; ctx.lineWidth=7; ctx.beginPath(); ctx.moveTo(-w/2+1, -39); ctx.lineTo(-w/2-1, -20); ctx.stroke(); ctx.strokeStyle=limbFill; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(-w/2+1, -39); ctx.lineTo(-w/2-1, -20); ctx.stroke(); }
+  // torso
+  ctx.beginPath();
+  const tw=w/2, ty0=-42, ty1=-17, r=6;
+  ctx.moveTo(-tw+r, ty0); ctx.lineTo(tw-r, ty0); ctx.quadraticCurveTo(tw, ty0, tw, ty0+r); ctx.lineTo(tw, ty1-r); ctx.quadraticCurveTo(tw, ty1, tw-r, ty1); ctx.lineTo(-tw+r, ty1); ctx.quadraticCurveTo(-tw, ty1, -tw, ty1-r); ctx.lineTo(-tw, ty0+r); ctx.quadraticCurveTo(-tw, ty0, -tw+r, ty0); ctx.closePath();
+  ctx.fillStyle=bodyFill; ctx.fill(); ctx.lineWidth=1.6; ctx.strokeStyle=outline; ctx.stroke();
+  if(back>0.4){ ctx.beginPath(); ctx.moveTo(0, -40); ctx.lineTo(0, -20); ctx.strokeStyle="rgba(0,0,0,0.18)"; ctx.lineWidth=1.4; ctx.stroke(); }
+  // near arm
+  if(side>=0.8){ // profile: one arm hanging at the front of the torso
+    ctx.strokeStyle=outline; ctx.lineWidth=7; ctx.beginPath(); ctx.moveTo(ex*3, -39); ctx.lineTo(ex*6, -20); ctx.stroke(); ctx.strokeStyle=limbFill; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(ex*3, -39); ctx.lineTo(ex*6, -20); ctx.stroke();
+  } else {
+    ctx.strokeStyle=outline; ctx.lineWidth=7; ctx.beginPath(); ctx.moveTo(w/2-1, -39); ctx.lineTo(w/2+1, -20); ctx.stroke(); ctx.strokeStyle=limbFill; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(w/2-1, -39); ctx.lineTo(w/2+1, -20); ctx.stroke();
+  }
+  // head (plain sphere; small nose bump in profile)
+  ctx.beginPath(); ctx.arc(headX, -49, 7.6, 0, 7); ctx.fillStyle= back>0.4? "#d0d3d6" : "#e9ebed"; ctx.fill(); ctx.lineWidth=1.6; ctx.strokeStyle=outline; ctx.stroke();
+  if(side>0.6){ ctx.beginPath(); ctx.arc(headX+Math.sign(ex)*7.2, -48, 2.1, 0, 7); ctx.fillStyle= back>0.4? "#d0d3d6" : "#e9ebed"; ctx.fill(); ctx.lineWidth=1.2; ctx.strokeStyle=outline; ctx.stroke(); }
   ctx.restore();
 }
 function draw(info){
