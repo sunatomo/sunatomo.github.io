@@ -694,12 +694,14 @@ function simulateQueue(queue){
   function isIntersection(){ return candidates().length>=2; }
   function advanceToIntersection(){ if(!stepStraight()) return false; let g=0; while(!isIntersection() && candidates().length && cur!==goalId && g<24){ if(!stepStraight()) break; g++; } return true; }
   function advanceLookingFor(nid){ // no homing: go straight, stop only if the landmark is here or visible at the next node
-    let g=0;
+    let g=0; const visited=new Set([cur]);
     while(g<40){
       if(nid!=null && cur===nid) return true;
       if(nid!=null){ const adj=nodes[cur].adj.find(ad=>ad.to===nid); if(adj){ moveTo(nid,"目印が見えたので入る"); return true; } }
       if(!candidates().length) return false;
       if(!stepStraight()) return false;
+      if(visited.has(cur)){ log.push("同じ場所に戻ってきたので、探すのをやめた"); return false; }
+      visited.add(cur);
       g++; if(cur===goalId) return nid!=null && cur===nid;
     }
     return nid!=null && cur===nid;
