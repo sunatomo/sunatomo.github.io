@@ -150,6 +150,8 @@ const AGGS = [
   ...NUM_KEYS.map(k => ({ id: 'avg:' + k, name: FIELDS[k].name + 'の平均' })),
   ...NUM_KEYS.map(k => ({ id: 'sum:' + k, name: FIELDS[k].name + 'の合計' })),
   ...NUM_KEYS.map(k => ({ id: 'med:' + k, name: FIELDS[k].name + 'の中央値' })),
+  ...NUM_KEYS.map(k => ({ id: 'max:' + k, name: FIELDS[k].name + 'の最大値' })),
+  ...NUM_KEYS.map(k => ({ id: 'min:' + k, name: FIELDS[k].name + 'の最小値' })),
 ];
 
 function aggValue(rows, aggId, totalFiltered) {
@@ -161,6 +163,8 @@ function aggValue(rows, aggId, totalFiltered) {
   if (op === 'sum') return vals.reduce((a, b) => a + b, 0);
   if (op === 'avg') return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 10) / 10;
   if (op === 'med') { const s = [...vals].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; }
+  if (op === 'max') return Math.max(...vals);
+  if (op === 'min') return Math.min(...vals);
   return null;
 }
 
@@ -383,7 +387,7 @@ function renderBuilderSlots() {
           ${bases.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}
         </select> の
         <select data-aggfor="${sl.key}">
-          <option value="avg">平均</option><option value="sum">合計</option><option value="med">中央値</option>
+          <option value="avg">平均</option><option value="sum">合計</option><option value="med">中央値</option><option value="max">最大値</option><option value="min">最小値</option>
         </select></label>`;
     }
     return `<label>${sl.name}${sl.required ? '' : '（任意）'}
@@ -481,7 +485,7 @@ function renderHelp() {
     '○',
   ]);
   $('b-help-body').innerHTML = tableHTML(['変数名', '説明', '時系列系', '数値系', 'カテゴリ', 'ラベル'], rows)
-    + '<p class="muted">カテゴリ＝棒のカテゴリ・円の分割など「分類」に使える／ラベル＝凡例（系列分け）に使える／時系列系＝折れ線のX軸に使える（順序に意味があるものだけ）／数値系＝平均・合計・中央値の集計や、散布・ヒストグラムの軸に使える</p>';
+    + '<p class="muted">カテゴリ＝棒のカテゴリ・円の分割など「分類」に使える／ラベル＝凡例（系列分け）に使える／時系列系＝折れ線のX軸に使える（順序に意味があるものだけ）／数値系＝平均・合計・中央値・最大値・最小値の集計や、散布・ヒストグラムの軸に使える</p>';
 }
 
 /* ---------- リアルタイムプレビュー ---------- */
