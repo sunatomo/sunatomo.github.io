@@ -117,23 +117,23 @@ const esc = v => v === null || v === undefined ? '' : String(v).replace(/&/g,'&a
 /* ---------- フィールド定義 ---------- */
 /* kind: dim=分類, num=数値。派生フィールドもここに混ぜる */
 const FIELDS = {
-  session:      { name: 'セッション', kind: 'dim', get: r => r.session_label },
-  sung_date:    { name: '日付', kind: 'dim', get: r => r.sung_date },
-  month:        { name: '月', kind: 'dim', get: r => r.sung_date.slice(0, 7) },
+  session:      { name: 'セッション', kind: 'dim', ordered: true, get: r => r.session_label },
+  sung_date:    { name: '日付', kind: 'dim', ordered: true, get: r => r.sung_date },
+  month:        { name: '月', kind: 'dim', ordered: true, get: r => r.sung_date.slice(0, 7) },
   weekday:      { name: '曜日', kind: 'dim', get: r => '日月火水木金土'[new Date(r.sung_date + 'T00:00:00').getDay()] + '曜' },
   song:         { name: '曲', kind: 'dim', get: r => r.title },
   artist:       { name: 'アーティスト', kind: 'dim', get: r => r.artist },
   genre:        { name: 'ジャンル', kind: 'dim', get: r => r.genre || '未分類' },
   language:     { name: '言語', kind: 'dim', get: r => r.language || '未分類' },
-  decade:       { name: '年代（派生）', kind: 'dim', get: r => r.release_year ? Math.floor(r.release_year / 10) * 10 + '年代' : '未分類' },
+  decade:       { name: '年代（派生）', kind: 'dim', ordered: true, get: r => r.release_year ? Math.floor(r.release_year / 10) * 10 + '年代' : '未分類' },
   is_first:     { name: '初回/リピート（派生）', kind: 'dim', get: r => r.is_first ? '初回' : 'リピート' },
-  pos_bin:      { name: 'セッション内位置%（派生）', kind: 'dim', get: r => r.pos_bin },
-  key_change:   { name: 'キー変更', kind: 'num', get: r => r.key_change },
-  release_year: { name: 'リリース年', kind: 'num', get: r => r.release_year },
+  pos_bin:      { name: 'セッション内位置%（派生）', kind: 'dim', ordered: true, get: r => r.pos_bin },
+  key_change:   { name: 'キー変更', kind: 'num', ordered: true, get: r => r.key_change },
+  release_year: { name: 'リリース年', kind: 'num', ordered: true, get: r => r.release_year },
   bpm:          { name: 'BPM', kind: 'num', get: r => r.bpm },
   duration_sec: { name: '再生時間(秒)', kind: 'num', get: r => r.duration_sec },
-  pos_pct:      { name: 'セッション内位置%（数値・派生）', kind: 'num', get: r => r.pos_pct },
-  repeat_gap:   { name: 'リピート間隔(日・派生）', kind: 'num', get: r => r.repeat_gap },
+  pos_pct:      { name: 'セッション内位置%（数値・派生）', kind: 'num', ordered: true, get: r => r.pos_pct },
+  repeat_gap:   { name: 'リピート間隔(日・派生）', kind: 'num', ordered: true, get: r => r.repeat_gap },
   sing_count:   { name: 'その曲の通算回数（派生）', kind: 'num', get: r => r.song_total },
 };
 const DIM_KEYS = Object.keys(FIELDS).filter(k => FIELDS[k].kind === 'dim');
@@ -165,7 +165,7 @@ const CHART_TYPES = {
   bar:     { slots: [ { key: 'x', name: 'カテゴリ', type: 'dim', required: true },
                       { key: 'y', name: '値', type: 'agg', required: true },
                       { key: 'label', name: 'ラベル（凡例）', type: 'dim', required: false } ] },
-  line:    { slots: [ { key: 'x', name: 'X軸', type: 'dim', required: true },
+  line:    { slots: [ { key: 'x', name: 'X軸', type: 'ordered', required: true },
                       { key: 'y', name: 'Y軸', type: 'agg', required: true },
                       { key: 'label', name: 'ラベル（凡例）', type: 'dim', required: false } ] },
   scatter: { slots: [ { key: 'x', name: 'X軸', type: 'num', required: true },
@@ -350,6 +350,7 @@ function describeFilters(filters) {
 
 /* ---------- ビルダーUI ---------- */
 function slotOptions(type) {
+  if (type === 'ordered') return Object.keys(FIELDS).filter(k => FIELDS[k].ordered).map(k => `<option value="${k}">${FIELDS[k].name}</option>`).join('');
   if (type === 'dim') return DIM_KEYS.concat(NUM_KEYS).map(k => `<option value="${k}">${FIELDS[k].name}</option>`).join('');
   if (type === 'num') return NUM_KEYS.map(k => `<option value="${k}">${FIELDS[k].name}</option>`).join('');
   if (type === 'agg') return AGGS.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
