@@ -360,11 +360,28 @@ function slotOptions(type) {
 }
 function renderBuilderSlots() {
   const type = $('b-type').value;
-  $('b-slots').innerHTML = CHART_TYPES[type].slots.map(sl =>
-    `<label>${sl.name}${sl.required ? '' : '（任意）'}
+  $('b-slots').innerHTML = CHART_TYPES[type].slots.map(sl => {
+    if (sl.type === 'agg') {
+      const bases = [{ id: 'count', name: '件数' }, { id: 'pct', name: '件数の割合' }]
+        .concat(NUM_KEYS.map(k => ({ id: k, name: FIELDS[k].name })));
+      return `<label>${sl.name}
+        <select data-slot="${sl.key}" data-type="agg">
+          ${bases.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}
+        </select> の
+        <select data-aggfor="${sl.key}">
+          <option value="avg">平均</option><option value="sum">合計</option><option value="med">中央値</option>
+        </select></label>`;
+    }
+    return `<label>${sl.name}${sl.required ? '' : '（任意）'}
        <select data-slot="${sl.key}" data-type="${sl.type}">
          ${sl.required ? '' : '<option value="">（なし）</option>'}${slotOptions(sl.type)}
-       </select></label>`).join('');
+       </select></label>`;
+  }).join('');
+  document.querySelectorAll('#b-slots select[data-type="agg"]').forEach(sel => {
+    const aggSel = document.querySelector(`#b-slots select[data-aggfor="${sel.dataset.slot}"]`);
+    const sync = () => { aggSel.disabled = (sel.value === 'count' || sel.value === 'pct'); };
+    sel.addEventListener('change', sync); sync();
+  });
   $('b-filters').innerHTML = '';
 }
 function addFilterRow() {
@@ -386,7 +403,17 @@ function addFilterRow() {
 function readBuilder() {
   const type = $('b-type').value;
   const slots = {};
-  document.querySelectorAll('#b-slots select').forEach(sel => { if (sel.value) slots[sel.dataset.slot] = sel.value; });
+  document.querySelectorAll('#b-slots select[data-slot]').forEach(sel => {
+    if (!sel.value) return;
+    if (sel.dataset.type === 'agg') {
+      const base = sel.value;
+      if (base === 'count' || base === 'pct') slots[sel.dataset.slot] = base;
+      else {
+        const aggSel = document.querySelector(`#b-slots select[data-aggfor="${sel.dataset.slot}"]`);
+        slots[sel.dataset.slot] = (aggSel ? aggSel.value : 'avg') + ':' + base;
+      }
+    } else slots[sel.dataset.slot] = sel.value;
+  });
   for (const sl of CHART_TYPES[type].slots) if (sl.required && !slots[sl.key]) return null;
   const filters = {};
   document.querySelectorAll('#b-filters fieldset').forEach(fs => {
