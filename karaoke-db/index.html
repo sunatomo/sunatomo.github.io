@@ -120,7 +120,7 @@ const FIELDS = {
   session:      { name: 'セッション', kind: 'dim', ordered: true, get: r => r.session_label },
   sung_date:    { name: '日付', kind: 'dim', ordered: true, get: r => r.sung_date },
   month:        { name: '月', kind: 'dim', ordered: true, get: r => r.sung_date.slice(0, 7) },
-  weekday:      { name: '曜日', kind: 'dim', get: r => '日月火水木金土'[new Date(r.sung_date + 'T00:00:00').getDay()] + '曜' },
+  weekday:      { name: '曜日', kind: 'dim', ordered: true, get: r => '日月火水木金土'[new Date(r.sung_date + 'T00:00:00').getDay()] + '曜' },
   song:         { name: '曲', kind: 'dim', get: r => r.title },
   artist:       { name: 'アーティスト', kind: 'dim', get: r => r.artist },
   genre:        { name: 'ジャンル', kind: 'dim', get: r => r.genre || '未分類' },
@@ -239,7 +239,9 @@ function distinctValues(key) {
 
 /* ---------- グラフ描画 ---------- */
 const chartInstances = {};
+const WEEKDAY_ORDER = ['日曜', '月曜', '火曜', '水曜', '木曜', '金曜', '土曜'];
 function sortedKeys(vals, fieldKey) {
+  if (fieldKey === 'weekday') return [...vals].sort((a, b) => WEEKDAY_ORDER.indexOf(a) - WEEKDAY_ORDER.indexOf(b));
   const kind = fieldKey ? FIELDS[fieldKey].kind : 'dim';
   return [...vals].sort((a, b) => {
     if (kind === 'num' || !Number.isNaN(Number(a)) && !Number.isNaN(Number(b)) && a !== '' && b !== '') return Number(a) - Number(b);
