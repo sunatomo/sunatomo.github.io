@@ -350,7 +350,7 @@ function describeFilters(filters) {
 
 /* ---------- ビルダーUI ---------- */
 function slotOptions(type) {
-  if (type === 'dim') return DIM_KEYS.map(k => `<option value="${k}">${FIELDS[k].name}</option>`).join('');
+  if (type === 'dim') return DIM_KEYS.concat(NUM_KEYS).map(k => `<option value="${k}">${FIELDS[k].name}</option>`).join('');
   if (type === 'num') return NUM_KEYS.map(k => `<option value="${k}">${FIELDS[k].name}</option>`).join('');
   if (type === 'agg') return AGGS.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
   return '';
