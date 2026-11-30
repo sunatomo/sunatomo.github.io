@@ -29,6 +29,8 @@
   .charthead { display: flex; gap: 8px; align-items: center; cursor: grab; }
   .charthead b { flex: 1; }
   .chartwrap { position: relative; height: 300px; }
+  #b-preview-wrap { height: auto; max-height: 420px; overflow: auto; }
+  .tablewrap { overflow-x: auto; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
   .chips label { white-space: nowrap; }
   .del { cursor: pointer; }
@@ -59,6 +61,7 @@
         <option value="line">折れ線（X軸×1・Y軸×1・ラベル任意）</option>
         <option value="scatter">分布・散布（X軸×1・Y軸×1・ラベル任意）</option>
         <option value="hist">ヒストグラム（数値×1・ラベル任意）</option>
+        <option value="table">表形式（カラム複数・並び順・件数）</option>
       </select>
     </label>
     <label>タイトル <input type="text" id="b-title" placeholder="（自動）" size="24"></label>
@@ -76,15 +79,6 @@
 </fieldset>
 
 <div id="chartlist"></div>
-
-<h2>セッション一覧</h2>
-<div id="sessions"></div>
-
-<h2>よく歌う曲 TOP20</h2>
-<div id="topsongs"></div>
-
-<h2>アーティスト TOP15（履歴表記ベース）</h2>
-<div id="topartists"></div>
 
 <h2>曲を検索</h2>
 <div class="row">
@@ -176,6 +170,7 @@ const CHART_TYPES = {
   scatter: { slots: [ { key: 'x', name: 'X軸', type: 'num', required: true },
                       { key: 'y', name: 'Y軸', type: 'num', required: true },
                       { key: 'label', name: 'ラベル（凡例）', type: 'dim', required: false } ] },
+  table:   { slots: [] },
   hist:    { slots: [ { key: 'x', name: '数値', type: 'num', required: true },
                       { key: 'label', name: 'ラベル（凡例）', type: 'dim', required: false } ] },
 };
@@ -324,11 +319,53 @@ function drawChart(cfg, canvas) {
   return new Chart(canvas, chartCfg);
 }
 
+/* ---------- 表形式の描画 ---------- */
+function drawTable(cfg, container) {
+  let rows = applyFilters(ROWS, cfg.filters);
+  const sk = cfg.sortKey;
+  if (sk && FIELDS[sk]) {
+    const dir = cfg.sortDir === 'asc' ? 1 : -1;
+    rows = [...rows].sort((a, b) => {
+      const va = FIELDS[sk].get(a), vb = FIELDS[sk].get(b);
+      if (va === null || va === undefined) return 1;
+      if (vb === null || vb === undefined) return -1;
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va).localeCompare(String(vb), 'ja') * dir;
+    });
+  }
+  const total = rows.length;
+  if (cfg.limit) rows = rows.slice(0, cfg.limit);
+  const cols = (cfg.columns || []).filter(k => FIELDS[k]);
+  if (!cols.length) { container.innerHTML = '<p class="muted">カラムが選ばれていません</p>'; return true; }
+  container.innerHTML = tableHTML(cols.map(k => FIELDS[k].name.replace(/（派生）/g, '')),
+    rows.map(r => cols.map(k => FIELDS[k].get(r))))
+    + `<p class="muted">${rows.length}件表示 / 全${total}件（フィルタ後）</p>`;
+  return true;
+}
+
 /* ---------- 保存と一覧（localStorage） ---------- */
 const LS_KEY = 'karaokeChartsV1';
-function loadCharts() { try { return JSON.parse(localStorage.getItem(LS_KEY)) || []; } catch { return []; } }
+function loadCharts() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw === null) {
+      const seed = [
+        { id: 'seed1', type: 'table', title: '歌唱履歴（新しい順）',
+          columns: ['sung_date', 'song', 'artist', 'key_change', 'genre', 'vocal_gender'],
+          sortKey: 'sung_date', sortDir: 'desc', limit: 100, slots: {}, filters: {} },
+        { id: 'seed2', type: 'table', title: '歌唱履歴（キー変更の大きい順）',
+          columns: ['song', 'artist', 'key_change', 'session', 'genre'],
+          sortKey: 'key_change', sortDir: 'desc', limit: 50, slots: {}, filters: {} },
+      ];
+      localStorage.setItem(LS_KEY, JSON.stringify(seed));
+      return seed;
+    }
+    return JSON.parse(raw) || [];
+  } catch { return []; }
+}
 function saveCharts(list) { localStorage.setItem(LS_KEY, JSON.stringify(list)); }
 function defaultTitle(cfg) {
+  if (cfg.type === 'table') return '表: ' + (cfg.columns || []).map(k => FIELDS[k] ? FIELDS[k].name : k).join(' / ');
   const s = CHART_TYPES[cfg.type].slots.map(sl => {
     const v = cfg.slots[sl.key]; if (!v) return null;
     return sl.type === 'agg' ? (AGGS.find(a => a.id === v) || {}).name : FIELDS[v] ? FIELDS[v].name : v;
@@ -345,7 +382,7 @@ function renderChartList() {
     card.innerHTML = `<div class="charthead"><span>⠿</span><b>${esc(cfg.title || defaultTitle(cfg))}</b>
       <span class="muted">${esc(describeFilters(cfg.filters))}</span>
       <button class="del">削除</button></div>
-      <div class="chartwrap"><canvas></canvas></div>`;
+      ${cfg.type === 'table' ? '<div class="tablewrap"></div>' : '<div class="chartwrap"><canvas></canvas></div>'}`;
     card.querySelector('.del').addEventListener('click', () => {
       const l = loadCharts(); l.splice(idx, 1); saveCharts(l); renderChartList();
     });
@@ -359,8 +396,11 @@ function renderChartList() {
       saveCharts(l); renderChartList();
     });
     wrap.appendChild(card);
-    const inst = drawChart(cfg, card.querySelector('canvas'));
-    if (inst) chartInstances[cfg.id] = inst;
+    if (cfg.type === 'table') drawTable(cfg, card.querySelector('.tablewrap'));
+    else {
+      const inst = drawChart(cfg, card.querySelector('canvas'));
+      if (inst) chartInstances[cfg.id] = inst;
+    }
   });
 }
 function describeFilters(filters) {
@@ -381,6 +421,19 @@ function slotOptions(type) {
 }
 function renderBuilderSlots() {
   const type = $('b-type').value;
+  if (type === 'table') {
+    $('b-slots').innerHTML =
+      `<div><div class="muted">表示カラム（複数選択）</div><div class="chips">` +
+      Object.keys(FIELDS).map(k => `<label><input type="checkbox" class="t-col" value="${k}"${['sung_date','song','artist','key_change'].includes(k) ? ' checked' : ''}> ${FIELDS[k].name}</label>`).join('') +
+      `</div></div>
+       <label>表示順序 <select id="t-sort">${Object.keys(FIELDS).map(k => `<option value="${k}"${k === 'sung_date' ? ' selected' : ''}>${FIELDS[k].name}</option>`).join('')}</select></label>
+       <label>向き <select id="t-dir"><option value="desc">降順</option><option value="asc">昇順</option></select></label>
+       <label>表示件数 <select id="t-limit"><option>10</option><option>20</option><option selected>50</option><option>100</option><option>200</option><option value="0">全件</option></select></label>`;
+    $('b-slots').querySelectorAll('input, select').forEach(el => el.addEventListener('change', updatePreview));
+    $('b-filters').innerHTML = '';
+    updatePreview();
+    return;
+  }
   $('b-slots').innerHTML = CHART_TYPES[type].slots.map(sl => {
     if (sl.type === 'agg') {
       const bases = [{ id: 'count', name: '件数' }]
@@ -454,6 +507,25 @@ function addFilterRow() {
 }
 function readBuilder() {
   const type = $('b-type').value;
+  if (type === 'table') {
+    const columns = [...document.querySelectorAll('#b-slots .t-col:checked')].map(c => c.value);
+    if (!columns.length) return null;
+    const filters = {};
+    document.querySelectorAll('#b-filters fieldset').forEach(fs => {
+      const dim = fs.querySelector('.f-dim').value;
+      const rmin = fs.querySelector('.f-rmin'), rmax = fs.querySelector('.f-rmax');
+      if (rmin && rmax) {
+        if (Number(rmin.value) > Number(rmin.min) || Number(rmax.value) < Number(rmax.max))
+          filters[dim] = { min: Number(rmin.value), max: Number(rmax.value) };
+        return;
+      }
+      const all = [...fs.querySelectorAll('.f-vals input')];
+      const vals = all.filter(c => c.checked).map(c => c.value);
+      if (all.length && vals.length < all.length) filters[dim] = vals;
+    });
+    return { id: 'c' + Date.now(), type, title: $('b-title').value.trim(), slots: {}, filters,
+             columns, sortKey: $('t-sort').value, sortDir: $('t-dir').value, limit: Number($('t-limit').value) };
+  }
   const slots = {};
   document.querySelectorAll('#b-slots select[data-slot]').forEach(sel => {
     if (!sel.value) return;
@@ -503,11 +575,12 @@ function renderHelp() {
 let previewInstance = null;
 function updatePreview() {
   const wrap = $('b-preview-wrap');
-  wrap.innerHTML = '<canvas></canvas>';
   if (previewInstance) { try { previewInstance.destroy(); } catch {} previewInstance = null; }
   const cfg = readBuilder();
-  if (!cfg) { $('b-preview-note').textContent = '必須スロットを選ぶとプレビューが出ます'; return; }
+  if (!cfg) { wrap.innerHTML = ''; $('b-preview-note').textContent = '必須スロットを選ぶとプレビューが出ます'; return; }
   $('b-preview-note').textContent = '';
+  if (cfg.type === 'table') { wrap.innerHTML = '<div></div>'; drawTable(cfg, wrap.querySelector('div')); return; }
+  wrap.innerHTML = '<canvas></canvas>';
   previewInstance = drawChart(cfg, wrap.querySelector('canvas'));
   if (!previewInstance) $('b-preview-note').textContent = 'データなし（この項目はまだ付与されていない等）';
 }
@@ -523,17 +596,7 @@ function render() {
     ['セッション', one('SELECT COUNT(*) FROM sessions')],
   ].map(([k, v]) => `<div class="card">${k}<b>${v}</b></div>`).join('');
 
-  let r = query(`SELECT start_date || CASE WHEN spans_midnight THEN ' → ' || end_date ELSE '' END, song_count, note FROM sessions ORDER BY start_date DESC`);
-  $('sessions').innerHTML = tableHTML(['日付', '曲数', 'メモ'], r.rows);
-  r = query(`SELECT cs.title, a.name, COUNT(*) FROM singings sg
-             JOIN songs s ON s.song_id = sg.song_id
-             JOIN songs cs ON cs.song_id = COALESCE(s.canonical_song_id, s.song_id)
-             JOIN artists a ON a.artist_id = cs.artist_id
-             GROUP BY cs.song_id ORDER BY 3 DESC, 1 LIMIT 20`);
-  $('topsongs').innerHTML = tableHTML(['曲名', 'アーティスト', '回数'], r.rows);
-  r = query(`SELECT a.name, COUNT(*) FROM singings sg JOIN songs s ON s.song_id = sg.song_id
-             JOIN artists a ON a.artist_id = s.artist_id GROUP BY a.artist_id ORDER BY 2 DESC LIMIT 15`);
-  $('topartists').innerHTML = tableHTML(['アーティスト', '回数'], r.rows);
+  let r;
   const pick = $('sessionpick'); pick.innerHTML = '';
   query(`SELECT session_id, start_date, end_date, spans_midnight FROM sessions ORDER BY start_date DESC`).rows
     .forEach(([id, s, e, spans]) => {
