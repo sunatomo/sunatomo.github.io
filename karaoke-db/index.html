@@ -132,7 +132,7 @@ const FIELDS = {
   decade:       { name: '年代（派生）', kind: 'dim', ordered: true, get: r => r.release_year ? Math.floor(r.release_year / 10) * 10 + '年代' : '未分類' , desc: 'リリース年から作った10年刻みの年代' },
   is_first:     { name: '初回/リピート（派生）', kind: 'dim', get: r => r.is_first ? '初回' : 'リピート' , desc: 'その曲を初めて歌った歌唱かどうか' },
   pos_bin:      { name: 'セッション内位置%（派生）', kind: 'dim', ordered: true, get: r => r.pos_bin , desc: 'セッション内の曲順（10%刻み）' },
-  key_change:   { name: 'キー変更', kind: 'num', ordered: true, get: r => r.key_change , desc: 'キー変更（±）' },
+  key_change:   { name: 'キー変更', kind: 'num', ordered: true, get: r => r.key_change >= 4 ? r.key_change - 12 : r.key_change , desc: 'キー変更（±）。+4〜+6はオクターブ下げ相当として-12に正規化' },
   release_year: { name: 'リリース年', kind: 'num', ordered: true, get: r => r.release_year , desc: 'リリース年（まだ未付与）' },
   bpm:          { name: 'BPM', kind: 'num', get: r => r.bpm , desc: 'テンポ（まだ未付与）' },
   duration_sec: { name: '再生時間(秒)', kind: 'num', get: r => r.duration_sec , desc: '曲の長さ・秒（まだ未付与）' },
@@ -483,7 +483,8 @@ function render() {
   r = query(`SELECT a.name, COUNT(*) FROM singings sg JOIN songs s ON s.song_id = sg.song_id
              JOIN artists a ON a.artist_id = s.artist_id GROUP BY a.artist_id ORDER BY 2 DESC LIMIT 15`);
   $('topartists').innerHTML = tableHTML(['アーティスト', '回数'], r.rows);
-  r = query(`SELECT key_change, COUNT(*) FROM singings GROUP BY key_change ORDER BY key_change`);
+  r = query(`SELECT CASE WHEN key_change >= 4 THEN key_change - 12 ELSE key_change END AS kc, COUNT(*)
+             FROM singings GROUP BY kc ORDER BY kc`);
   const max = Math.max(...r.rows.map(x => x[1]));
   $('keydist').innerHTML = r.rows.map(([k, c]) =>
     `<div class="barrow"><span>${k > 0 ? '+' + k : k}</span><div class="bar" style="width:${Math.round(c / max * 100)}%"></div><span>${c}件</span></div>`).join('');
