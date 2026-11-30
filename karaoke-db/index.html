@@ -69,6 +69,9 @@
     <button id="b-add">このグラフを追加</button>
     <span class="muted" id="b-note"></span>
   </div>
+  <div class="muted">プレビュー（選択に合わせてリアルタイム更新）</div>
+  <div class="chartwrap" id="b-preview-wrap"><canvas id="b-preview"></canvas></div>
+  <div class="muted" id="b-preview-note"></div>
 </fieldset>
 
 <div id="chartlist"></div>
@@ -383,6 +386,7 @@ function renderBuilderSlots() {
     sel.addEventListener('change', sync); sync();
   });
   $('b-filters').innerHTML = '';
+  updatePreview();
 }
 function addFilterRow() {
   const row = document.createElement('fieldset');
@@ -396,9 +400,10 @@ function addFilterRow() {
       `<label><input type="checkbox" value="${esc(v)}"> ${esc(v)}</label>`).join('');
   };
   dimSel.addEventListener('change', renderVals);
-  row.querySelector('.f-del').addEventListener('click', () => row.remove());
+  row.querySelector('.f-del').addEventListener('click', () => { row.remove(); updatePreview(); });
   renderVals();
   $('b-filters').appendChild(row);
+  updatePreview();
 }
 function readBuilder() {
   const type = $('b-type').value;
@@ -422,6 +427,19 @@ function readBuilder() {
     if (vals.length) filters[dim] = vals;
   });
   return { id: 'c' + Date.now(), type, title: $('b-title').value.trim(), slots, filters };
+}
+
+/* ---------- リアルタイムプレビュー ---------- */
+let previewInstance = null;
+function updatePreview() {
+  const wrap = $('b-preview-wrap');
+  wrap.innerHTML = '<canvas></canvas>';
+  if (previewInstance) { try { previewInstance.destroy(); } catch {} previewInstance = null; }
+  const cfg = readBuilder();
+  if (!cfg) { $('b-preview-note').textContent = '必須スロットを選ぶとプレビューが出ます'; return; }
+  $('b-preview-note').textContent = '';
+  previewInstance = drawChart(cfg, wrap.querySelector('canvas'));
+  if (!previewInstance) $('b-preview-note').textContent = 'データなし（この項目はまだ付与されていない等）';
 }
 
 /* ---------- 固定セクション ---------- */
@@ -496,6 +514,8 @@ $('file').addEventListener('change', async ev => { const f = ev.target.files[0];
 $('sessionpick').addEventListener('change', renderSession);
 $('q').addEventListener('input', renderSearch);
 $('b-type').addEventListener('change', renderBuilderSlots);
+$('b-slots').addEventListener('change', updatePreview);
+$('b-filters').addEventListener('change', updatePreview);
 $('b-addfilter').addEventListener('click', addFilterRow);
 $('b-add').addEventListener('click', () => {
   const cfg = readBuilder();
