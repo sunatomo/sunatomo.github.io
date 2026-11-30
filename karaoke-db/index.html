@@ -233,8 +233,15 @@ function buildRows() {
 
 /* ---------- フィルタ ---------- */
 function applyFilters(rows, filters) {
-  return rows.filter(r => Object.entries(filters || {}).every(([k, vals]) =>
-    !vals || !vals.length || vals.includes(String(FIELDS[k].get(r)))));
+  return rows.filter(r => Object.entries(filters || {}).every(([k, f]) => {
+    if (!f) return true;
+    if (Array.isArray(f)) return !f.length || f.includes(String(FIELDS[k].get(r)));
+    if (typeof f === 'object') {  /* 数値範囲 {min, max} */
+      const v = FIELDS[k].get(r);
+      return v !== null && v !== undefined && v >= f.min && v <= f.max;
+    }
+    return true;
+  }));
 }
 function distinctValues(key) {
   const s = [...new Set(ROWS.map(r => String(FIELDS[key].get(r))))];
@@ -350,8 +357,10 @@ function renderChartList() {
   });
 }
 function describeFilters(filters) {
-  const parts = Object.entries(filters || {}).filter(([, v]) => v && v.length)
-    .map(([k, v]) => FIELDS[k].name + '=' + v.slice(0, 3).join(',') + (v.length > 3 ? '…' : ''));
+  const parts = Object.entries(filters || {}).filter(([, v]) => v && (Array.isArray(v) ? v.length : true))
+    .map(([k, v]) => Array.isArray(v)
+      ? FIELDS[k].name + '=' + v.slice(0, 3).join(',') + (v.length > 3 ? '…' : '')
+      : FIELDS[k].name + '=' + v.min + '〜' + v.max);
   return parts.length ? 'フィルタ: ' + parts.join(' / ') : '';
 }
 
@@ -398,12 +407,31 @@ function addFilterRow() {
     <div class="chips f-vals"></div>`;
   const dimSel = row.querySelector('.f-dim');
   const renderVals = () => {
-    row.querySelector('.f-vals').innerHTML =
+    const key = dimSel.value, box = row.querySelector('.f-vals');
+    if (FIELDS[key].kind === 'num') {
+      const vals = ROWS.map(r => FIELDS[key].get(r)).filter(v => v !== null && v !== undefined);
+      if (!vals.length) { box.innerHTML = '<span class="muted">データなし</span>'; return; }
+      const mn = Math.floor(Math.min(...vals)), mx = Math.ceil(Math.max(...vals));
+      const step = key === 'duration_sec' ? 5 : 1;
+      box.innerHTML = `<span>${FIELDS[key].name}: <b class="f-rlabel">${mn} 〜 ${mx}</b></span>
+        <label>下限 <input type="range" class="f-rmin" min="${mn}" max="${mx}" step="${step}" value="${mn}"></label>
+        <label>上限 <input type="range" class="f-rmax" min="${mn}" max="${mx}" step="${step}" value="${mx}"></label>
+        <button type="button" class="f-rreset">範囲リセット</button>`;
+      const rmin = box.querySelector('.f-rmin'), rmax = box.querySelector('.f-rmax'), lab = box.querySelector('.f-rlabel');
+      const sync = () => {
+        if (Number(rmin.value) > Number(rmax.value)) { if (document.activeElement === rmin) rmax.value = rmin.value; else rmin.value = rmax.value; }
+        lab.textContent = rmin.value + ' 〜 ' + rmax.value;
+      };
+      rmin.addEventListener('input', sync); rmax.addEventListener('input', sync);
+      box.querySelector('.f-rreset').addEventListener('click', () => { rmin.value = mn; rmax.value = mx; sync(); updatePreview(); });
+      return;
+    }
+    box.innerHTML =
       `<span><button type="button" class="f-all">全て</button><button type="button" class="f-none">なし</button></span>` +
-      distinctValues(dimSel.value).map(v =>
+      distinctValues(key).map(v =>
         `<label><input type="checkbox" value="${esc(v)}" checked> ${esc(v)}</label>`).join('');
-    row.querySelector('.f-all').addEventListener('click', () => { row.querySelectorAll('.f-vals input').forEach(c => c.checked = true); updatePreview(); });
-    row.querySelector('.f-none').addEventListener('click', () => { row.querySelectorAll('.f-vals input').forEach(c => c.checked = false); updatePreview(); });
+    box.querySelector('.f-all').addEventListener('click', () => { box.querySelectorAll('input').forEach(c => c.checked = true); updatePreview(); });
+    box.querySelector('.f-none').addEventListener('click', () => { box.querySelectorAll('input').forEach(c => c.checked = false); updatePreview(); });
   };
   dimSel.addEventListener('change', renderVals);
   row.querySelector('.f-del').addEventListener('click', () => { row.remove(); updatePreview(); });
@@ -429,6 +457,12 @@ function readBuilder() {
   const filters = {};
   document.querySelectorAll('#b-filters fieldset').forEach(fs => {
     const dim = fs.querySelector('.f-dim').value;
+    const rmin = fs.querySelector('.f-rmin'), rmax = fs.querySelector('.f-rmax');
+    if (rmin && rmax) {
+      if (Number(rmin.value) > Number(rmin.min) || Number(rmax.value) < Number(rmax.max))
+        filters[dim] = { min: Number(rmin.value), max: Number(rmax.value) };
+      return;
+    }
     const all = [...fs.querySelectorAll('.f-vals input')];
     const vals = all.filter(c => c.checked).map(c => c.value);
     if (all.length && vals.length < all.length) filters[dim] = vals;
@@ -542,6 +576,7 @@ $('b-help').addEventListener('click', () => {
 $('b-type').addEventListener('change', renderBuilderSlots);
 $('b-slots').addEventListener('change', updatePreview);
 $('b-filters').addEventListener('change', updatePreview);
+$('b-filters').addEventListener('input', updatePreview);
 $('b-addfilter').addEventListener('click', addFilterRow);
 $('b-add').addEventListener('click', () => {
   const cfg = readBuilder();
