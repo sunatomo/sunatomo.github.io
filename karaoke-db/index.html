@@ -127,15 +127,16 @@ const FIELDS = {
   weekday:      { name: '曜日', kind: 'dim', ordered: true, get: r => '日月火水木金土'[new Date(r.sung_date + 'T00:00:00').getDay()] + '曜' , desc: '曜日' },
   song:         { name: '曲', kind: 'dim', get: r => r.title , desc: '曲名（履歴表記。歌い手違いは別レコード）' },
   artist:       { name: 'アーティスト', kind: 'dim', get: r => r.artist , desc: 'アーティスト（履歴表記）' },
-  genre:        { name: 'ジャンル', kind: 'dim', get: r => r.genre || '未分類' , desc: 'ジャンル（まだ未付与）' },
-  language:     { name: '言語', kind: 'dim', get: r => r.language || '未分類' , desc: '言語（まだ未付与）' },
+  vocal_gender: { name: 'ボーカル性別', kind: 'dim', get: r => r.vocal_gender || '不明', desc: 'アーティストのメインボーカルの性別' },
+  genre:        { name: 'ジャンル', kind: 'dim', get: r => r.genre || '未分類' , desc: 'ジャンル' },
+  language:     { name: '言語', kind: 'dim', get: r => r.language || '未分類' , desc: '言語（原曲の歌唱言語）' },
   decade:       { name: '年代（派生）', kind: 'dim', ordered: true, get: r => r.release_year ? Math.floor(r.release_year / 10) * 10 + '年代' : '未分類' , desc: 'リリース年から作った10年刻みの年代' },
   is_first:     { name: '初回/リピート（派生）', kind: 'dim', get: r => r.is_first ? '初回' : 'リピート' , desc: 'その曲を初めて歌った歌唱かどうか' },
   pos_bin:      { name: 'セッション内位置%（派生）', kind: 'dim', ordered: true, get: r => r.pos_bin , desc: 'セッション内の曲順（10%刻み）' },
   key_change:   { name: 'キー変更', kind: 'num', ordered: true, get: r => r.key_change >= 4 ? r.key_change - 12 : r.key_change , desc: 'キー変更（±）。+4〜+6はオクターブ下げ相当として-12に正規化' },
-  release_year: { name: 'リリース年', kind: 'num', ordered: true, get: r => r.release_year , desc: 'リリース年（まだ未付与）' },
-  bpm:          { name: 'BPM', kind: 'num', get: r => r.bpm , desc: 'テンポ（まだ未付与）' },
-  duration_sec: { name: '再生時間(秒)', kind: 'num', get: r => r.duration_sec , desc: '曲の長さ・秒（まだ未付与）' },
+  release_year: { name: 'リリース年', kind: 'num', ordered: true, get: r => r.release_year , desc: 'リリース年' },
+  bpm:          { name: 'BPM', kind: 'num', get: r => r.bpm , desc: 'テンポ（判明分のみ）' },
+  duration_sec: { name: '再生時間(秒)', kind: 'num', get: r => r.duration_sec , desc: '曲の長さ・秒' },
   pos_pct:      { name: 'セッション内位置%（数値・派生）', kind: 'num', ordered: true, get: r => r.pos_pct , desc: 'セッション内の曲順位置（0〜100%）' },
   repeat_gap:   { name: 'リピート間隔(日・派生）', kind: 'num', ordered: true, get: r => r.repeat_gap , desc: '前回その曲を歌ってからの日数' },
   sing_count:   { name: 'その曲の通算回数（派生）', kind: 'num', get: r => r.song_total , desc: 'その曲の通算歌唱回数' },
@@ -196,7 +197,7 @@ function buildRows() {
   const r = query(`SELECT sg.sung_date, sg.seq_in_date, sg.key_change,
                           s.title, a.name AS artist, s.genre, s.language, s.release_year, s.bpm, s.duration_sec,
                           COALESCE(s.canonical_song_id, s.song_id) AS canon,
-                          sess.session_id, sess.start_date, sess.end_date, sess.spans_midnight
+                          sess.session_id, sess.start_date, sess.end_date, sess.spans_midnight, a.vocal_gender
                    FROM singings sg
                    JOIN songs s ON s.song_id = sg.song_id
                    JOIN artists a ON a.artist_id = s.artist_id
@@ -205,7 +206,7 @@ function buildRows() {
     sung_date: v[0], seq_in_date: v[1], key_change: v[2], title: v[3], artist: v[4],
     genre: v[5], language: v[6], release_year: v[7], bpm: v[8], duration_sec: v[9],
     canon: v[10], session_id: v[11],
-    session_label: v[12],
+    session_label: v[12], vocal_gender: v[15],
   }));
   /* セッション内の時系列順: 日付ASC・その日の中は表示順の逆（seq DESC） */
   const bySession = {};
