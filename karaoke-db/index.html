@@ -205,7 +205,7 @@ function buildRows() {
     sung_date: v[0], seq_in_date: v[1], key_change: v[2], title: v[3], artist: v[4],
     genre: v[5], language: v[6], release_year: v[7], bpm: v[8], duration_sec: v[9],
     canon: v[10], session_id: v[11],
-    session_label: v[14] ? v[12] + '→' + v[13] : v[12],
+    session_label: v[12],
   }));
   /* セッション内の時系列順: 日付ASC・その日の中は表示順の逆（seq DESC） */
   const bySession = {};
@@ -397,8 +397,12 @@ function addFilterRow() {
     <div class="chips f-vals"></div>`;
   const dimSel = row.querySelector('.f-dim');
   const renderVals = () => {
-    row.querySelector('.f-vals').innerHTML = distinctValues(dimSel.value).map(v =>
-      `<label><input type="checkbox" value="${esc(v)}"> ${esc(v)}</label>`).join('');
+    row.querySelector('.f-vals').innerHTML =
+      `<span><button type="button" class="f-all">全て</button><button type="button" class="f-none">なし</button></span>` +
+      distinctValues(dimSel.value).map(v =>
+        `<label><input type="checkbox" value="${esc(v)}" checked> ${esc(v)}</label>`).join('');
+    row.querySelector('.f-all').addEventListener('click', () => { row.querySelectorAll('.f-vals input').forEach(c => c.checked = true); updatePreview(); });
+    row.querySelector('.f-none').addEventListener('click', () => { row.querySelectorAll('.f-vals input').forEach(c => c.checked = false); updatePreview(); });
   };
   dimSel.addEventListener('change', renderVals);
   row.querySelector('.f-del').addEventListener('click', () => { row.remove(); updatePreview(); });
@@ -424,8 +428,9 @@ function readBuilder() {
   const filters = {};
   document.querySelectorAll('#b-filters fieldset').forEach(fs => {
     const dim = fs.querySelector('.f-dim').value;
-    const vals = [...fs.querySelectorAll('.f-vals input:checked')].map(c => c.value);
-    if (vals.length) filters[dim] = vals;
+    const all = [...fs.querySelectorAll('.f-vals input')];
+    const vals = all.filter(c => c.checked).map(c => c.value);
+    if (all.length && vals.length < all.length) filters[dim] = vals;
   });
   return { id: 'c' + Date.now(), type, title: $('b-title').value.trim(), slots, filters };
 }
@@ -487,7 +492,7 @@ function render() {
   query(`SELECT session_id, start_date, end_date, spans_midnight FROM sessions ORDER BY start_date DESC`).rows
     .forEach(([id, s, e, spans]) => {
       const o = document.createElement('option');
-      o.value = id; o.textContent = spans ? `${s} → ${e}（日跨ぎ）` : s;
+      o.value = id; o.textContent = s;
       pick.appendChild(o);
     });
   renderSession(); renderSearch(); renderBuilderSlots(); renderChartList(); renderHelp();
