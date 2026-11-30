@@ -146,7 +146,6 @@ const NUM_KEYS = Object.keys(FIELDS).filter(k => FIELDS[k].kind === 'num');
 /* Y軸などの「値」: 件数・件数の割合・数値フィールドの集計 */
 const AGGS = [
   { id: 'count', name: '件数' },
-  { id: 'pct', name: '件数の割合(%)' },
   ...NUM_KEYS.map(k => ({ id: 'avg:' + k, name: FIELDS[k].name + 'の平均' })),
   ...NUM_KEYS.map(k => ({ id: 'sum:' + k, name: FIELDS[k].name + 'の合計' })),
   ...NUM_KEYS.map(k => ({ id: 'med:' + k, name: FIELDS[k].name + 'の中央値' })),
@@ -286,8 +285,15 @@ function drawChart(cfg, canvas) {
       backgroundColor: PALETTE[i % PALETTE.length], borderColor: PALETTE[i % PALETTE.length],
       ...(cfg.type === 'bar' ? {} : { fill: false, tension: .2 }),
     }));
-    chartCfg = { type: cfg.type, data: { labels: xs, datasets },
-      options: { scales: cfg.type === 'bar' && lKey ? { x: { stacked: true }, y: { stacked: true } } : {} } };
+    let scales = cfg.type === 'bar' && lKey ? { x: { stacked: true }, y: { stacked: true } } : {};
+    if (cfg.type === 'bar' && cfg.percent100 && lKey) {
+      xs.forEach((xv, xi) => {
+        const tot = datasets.reduce((s, d) => s + (d.data[xi] || 0), 0);
+        datasets.forEach(d => { d.data[xi] = tot ? Math.round(d.data[xi] / tot * 1000) / 10 : 0; });
+      });
+      scales = { x: { stacked: true }, y: { stacked: true, min: 0, max: 100, ticks: { callback: v => v + '%' } } };
+    }
+    chartCfg = { type: cfg.type, data: { labels: xs, datasets }, options: { scales } };
   } else if (cfg.type === 'scatter') {
     const lKey = cfg.slots.label;
     const labels = lKey ? [...new Set(rows.map(r => String(FIELDS[lKey].get(r))))] : [null];
@@ -380,7 +386,7 @@ function renderBuilderSlots() {
   const type = $('b-type').value;
   $('b-slots').innerHTML = CHART_TYPES[type].slots.map(sl => {
     if (sl.type === 'agg') {
-      const bases = [{ id: 'count', name: '件数' }, { id: 'pct', name: '件数の割合' }]
+      const bases = [{ id: 'count', name: '件数' }]
         .concat(NUM_KEYS.map(k => ({ id: k, name: FIELDS[k].name })));
       return `<label>${sl.name}
         <select data-slot="${sl.key}" data-type="agg">
@@ -397,9 +403,15 @@ function renderBuilderSlots() {
   }).join('');
   document.querySelectorAll('#b-slots select[data-type="agg"]').forEach(sel => {
     const aggSel = document.querySelector(`#b-slots select[data-aggfor="${sel.dataset.slot}"]`);
-    const sync = () => { aggSel.disabled = (sel.value === 'count' || sel.value === 'pct'); };
+    const sync = () => { aggSel.disabled = (sel.value === 'count'); };
     sel.addEventListener('change', sync); sync();
   });
+  if (type === 'bar') {
+    const lab = document.createElement('label');
+    lab.innerHTML = '<input type="checkbox" id="b-pct100"> 100%にそろえる（ラベル内訳の構成比）';
+    $('b-slots').appendChild(lab);
+    lab.querySelector('input').addEventListener('change', updatePreview);
+  }
   $('b-filters').innerHTML = '';
   updatePreview();
 }
@@ -450,7 +462,7 @@ function readBuilder() {
     if (!sel.value) return;
     if (sel.dataset.type === 'agg') {
       const base = sel.value;
-      if (base === 'count' || base === 'pct') slots[sel.dataset.slot] = base;
+      if (base === 'count') slots[sel.dataset.slot] = base;
       else {
         const aggSel = document.querySelector(`#b-slots select[data-aggfor="${sel.dataset.slot}"]`);
         slots[sel.dataset.slot] = (aggSel ? aggSel.value : 'avg') + ':' + base;
@@ -471,7 +483,9 @@ function readBuilder() {
     const vals = all.filter(c => c.checked).map(c => c.value);
     if (all.length && vals.length < all.length) filters[dim] = vals;
   });
-  return { id: 'c' + Date.now(), type, title: $('b-title').value.trim(), slots, filters };
+  const cfg = { id: 'c' + Date.now(), type, title: $('b-title').value.trim(), slots, filters };
+  if (type === 'bar') { const t = $('b-pct100'); if (t && t.checked) cfg.percent100 = true; }
+  return cfg;
 }
 
 /* ---------- 変数一覧（？で展開） ---------- */
