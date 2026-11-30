@@ -86,9 +86,6 @@
 <h2>アーティスト TOP15（履歴表記ベース）</h2>
 <div id="topartists"></div>
 
-<h2>キー変更の分布</h2>
-<div id="keydist"></div>
-
 <h2>曲を検索</h2>
 <div class="row">
   <input type="search" id="q" placeholder="曲名・アーティストで検索" size="32">
@@ -537,12 +534,6 @@ function render() {
   r = query(`SELECT a.name, COUNT(*) FROM singings sg JOIN songs s ON s.song_id = sg.song_id
              JOIN artists a ON a.artist_id = s.artist_id GROUP BY a.artist_id ORDER BY 2 DESC LIMIT 15`);
   $('topartists').innerHTML = tableHTML(['アーティスト', '回数'], r.rows);
-  r = query(`SELECT CASE WHEN key_change >= 4 THEN key_change - 12 ELSE key_change END AS kc, COUNT(*)
-             FROM singings GROUP BY kc ORDER BY kc`);
-  const max = Math.max(...r.rows.map(x => x[1]));
-  $('keydist').innerHTML = r.rows.map(([k, c]) =>
-    `<div class="barrow"><span>${k > 0 ? '+' + k : k}</span><div class="bar" style="width:${Math.round(c / max * 100)}%"></div><span>${c}件</span></div>`).join('');
-
   const pick = $('sessionpick'); pick.innerHTML = '';
   query(`SELECT session_id, start_date, end_date, spans_midnight FROM sessions ORDER BY start_date DESC`).rows
     .forEach(([id, s, e, spans]) => {
