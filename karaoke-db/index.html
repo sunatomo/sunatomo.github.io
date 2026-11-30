@@ -322,24 +322,39 @@ function drawChart(cfg, canvas) {
 /* ---------- 表形式の描画 ---------- */
 function drawTable(cfg, container) {
   let rows = applyFilters(ROWS, cfg.filters);
-  const sk = cfg.sortKey;
-  if (sk && FIELDS[sk]) {
-    const dir = cfg.sortDir === 'asc' ? 1 : -1;
-    rows = [...rows].sort((a, b) => {
-      const va = FIELDS[sk].get(a), vb = FIELDS[sk].get(b);
-      if (va === null || va === undefined) return 1;
-      if (vb === null || vb === undefined) return -1;
-      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
-      return String(va).localeCompare(String(vb), 'ja') * dir;
-    });
-  }
-  const total = rows.length;
-  if (cfg.limit) rows = rows.slice(0, cfg.limit);
   const cols = (cfg.columns || []).filter(k => FIELDS[k]);
   if (!cols.length) { container.innerHTML = '<p class="muted">カラムが選ばれていません</p>'; return true; }
-  container.innerHTML = tableHTML(cols.map(k => FIELDS[k].name.replace(/（派生）/g, '')),
-    rows.map(r => cols.map(k => FIELDS[k].get(r))))
-    + `<p class="muted">${rows.length}件表示 / 全${total}件（フィルタ後）</p>`;
+  let items;  /* {vals: [表示値...], count: 件数} */
+  if (cfg.count) {
+    const groups = new Map();
+    for (const r of rows) {
+      const vals = cols.map(k => FIELDS[k].get(r));
+      const key = JSON.stringify(vals);
+      if (!groups.has(key)) groups.set(key, { vals, count: 0 });
+      groups.get(key).count++;
+    }
+    items = [...groups.values()];
+  } else {
+    items = rows.map(r => ({ vals: cols.map(k => FIELDS[k].get(r)), count: null, row: r }));
+  }
+  const sk = cfg.sortKey, dir = cfg.sortDir === 'asc' ? 1 : -1;
+  const cmp = (va, vb) => {
+    if (va === null || va === undefined) return 1;
+    if (vb === null || vb === undefined) return -1;
+    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+    return String(va).localeCompare(String(vb), 'ja') * dir;
+  };
+  if (sk === '__count' && cfg.count) items.sort((a, b) => (a.count - b.count) * dir);
+  else if (sk && FIELDS[sk]) {
+    const ci = cols.indexOf(sk);
+    if (cfg.count && ci >= 0) items.sort((a, b) => cmp(a.vals[ci], b.vals[ci]));
+    else if (!cfg.count) items.sort((a, b) => cmp(FIELDS[sk].get(a.row), FIELDS[sk].get(b.row)));
+  }
+  const total = items.length;
+  if (cfg.limit) items = items.slice(0, cfg.limit);
+  const head = cols.map(k => FIELDS[k].name.replace(/（派生）/g, '')).concat(cfg.count ? ['件数'] : []);
+  container.innerHTML = tableHTML(head, items.map(it => cfg.count ? [...it.vals, it.count] : it.vals))
+    + `<p class="muted">${items.length}件表示 / 全${total}件（フィルタ後）</p>`;
   return true;
 }
 
@@ -365,7 +380,7 @@ function loadCharts() {
 }
 function saveCharts(list) { localStorage.setItem(LS_KEY, JSON.stringify(list)); }
 function defaultTitle(cfg) {
-  if (cfg.type === 'table') return '表: ' + (cfg.columns || []).map(k => FIELDS[k] ? FIELDS[k].name : k).join(' / ');
+  if (cfg.type === 'table') return '表: ' + (cfg.columns || []).map(k => FIELDS[k] ? FIELDS[k].name : k).join(' / ') + (cfg.count ? ' + 件数' : '');
   const s = CHART_TYPES[cfg.type].slots.map(sl => {
     const v = cfg.slots[sl.key]; if (!v) return null;
     return sl.type === 'agg' ? (AGGS.find(a => a.id === v) || {}).name : FIELDS[v] ? FIELDS[v].name : v;
@@ -426,7 +441,8 @@ function renderBuilderSlots() {
       `<div><div class="muted">表示カラム（複数選択）</div><div class="chips">` +
       Object.keys(FIELDS).map(k => `<label><input type="checkbox" class="t-col" value="${k}"${['sung_date','song','artist','key_change'].includes(k) ? ' checked' : ''}> ${FIELDS[k].name}</label>`).join('') +
       `</div></div>
-       <label>表示順序 <select id="t-sort">${Object.keys(FIELDS).map(k => `<option value="${k}"${k === 'sung_date' ? ' selected' : ''}>${FIELDS[k].name}</option>`).join('')}</select></label>
+       <label><input type="checkbox" id="t-count"> 件数カラム（選んだカラムで集計）</label>
+       <label>表示順序 <select id="t-sort"><option value="__count">件数</option>${Object.keys(FIELDS).map(k => `<option value="${k}"${k === 'sung_date' ? ' selected' : ''}>${FIELDS[k].name}</option>`).join('')}</select></label>
        <label>向き <select id="t-dir"><option value="desc">降順</option><option value="asc">昇順</option></select></label>
        <label>表示件数 <select id="t-limit"><option>10</option><option>20</option><option selected>50</option><option>100</option><option>200</option><option value="0">全件</option></select></label>`;
     $('b-slots').querySelectorAll('input, select').forEach(el => el.addEventListener('change', updatePreview));
@@ -523,8 +539,10 @@ function readBuilder() {
       const vals = all.filter(c => c.checked).map(c => c.value);
       if (all.length && vals.length < all.length) filters[dim] = vals;
     });
-    return { id: 'c' + Date.now(), type, title: $('b-title').value.trim(), slots: {}, filters,
+    const cfg = { id: 'c' + Date.now(), type, title: $('b-title').value.trim(), slots: {}, filters,
              columns, sortKey: $('t-sort').value, sortDir: $('t-dir').value, limit: Number($('t-limit').value) };
+    const tc = $('t-count'); if (tc && tc.checked) cfg.count = true;
+    return cfg;
   }
   const slots = {};
   document.querySelectorAll('#b-slots select[data-slot]').forEach(sel => {
