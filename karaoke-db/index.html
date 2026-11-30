@@ -45,7 +45,8 @@
 
 <div class="cards" id="cards"></div>
 
-<h2>📊 グラフビルダー</h2>
+<h2>📊 グラフビルダー <button id="b-help" title="変数一覧">？</button></h2>
+<div id="b-help-body" style="display:none"></div>
 <div class="sub">グラフはブラウザの localStorage に保存され、ページを更新しても残ります。カードは見出しをドラッグして並べ替えできます。</div>
 
 <fieldset>
@@ -120,24 +121,24 @@ const esc = v => v === null || v === undefined ? '' : String(v).replace(/&/g,'&a
 /* ---------- フィールド定義 ---------- */
 /* kind: dim=分類, num=数値。派生フィールドもここに混ぜる */
 const FIELDS = {
-  session:      { name: 'セッション', kind: 'dim', ordered: true, get: r => r.session_label },
-  sung_date:    { name: '日付', kind: 'dim', ordered: true, get: r => r.sung_date },
-  month:        { name: '月', kind: 'dim', ordered: true, get: r => r.sung_date.slice(0, 7) },
-  weekday:      { name: '曜日', kind: 'dim', ordered: true, get: r => '日月火水木金土'[new Date(r.sung_date + 'T00:00:00').getDay()] + '曜' },
-  song:         { name: '曲', kind: 'dim', get: r => r.title },
-  artist:       { name: 'アーティスト', kind: 'dim', get: r => r.artist },
-  genre:        { name: 'ジャンル', kind: 'dim', get: r => r.genre || '未分類' },
-  language:     { name: '言語', kind: 'dim', get: r => r.language || '未分類' },
-  decade:       { name: '年代（派生）', kind: 'dim', ordered: true, get: r => r.release_year ? Math.floor(r.release_year / 10) * 10 + '年代' : '未分類' },
-  is_first:     { name: '初回/リピート（派生）', kind: 'dim', get: r => r.is_first ? '初回' : 'リピート' },
-  pos_bin:      { name: 'セッション内位置%（派生）', kind: 'dim', ordered: true, get: r => r.pos_bin },
-  key_change:   { name: 'キー変更', kind: 'num', ordered: true, get: r => r.key_change },
-  release_year: { name: 'リリース年', kind: 'num', ordered: true, get: r => r.release_year },
-  bpm:          { name: 'BPM', kind: 'num', get: r => r.bpm },
-  duration_sec: { name: '再生時間(秒)', kind: 'num', get: r => r.duration_sec },
-  pos_pct:      { name: 'セッション内位置%（数値・派生）', kind: 'num', ordered: true, get: r => r.pos_pct },
-  repeat_gap:   { name: 'リピート間隔(日・派生）', kind: 'num', ordered: true, get: r => r.repeat_gap },
-  sing_count:   { name: 'その曲の通算回数（派生）', kind: 'num', get: r => r.song_total },
+  session:      { name: 'セッション', kind: 'dim', ordered: true, get: r => r.session_label , desc: '歌いに行った回（日跨ぎは1回に統合）' },
+  sung_date:    { name: '日付', kind: 'dim', ordered: true, get: r => r.sung_date , desc: '歌った日付' },
+  month:        { name: '月', kind: 'dim', ordered: true, get: r => r.sung_date.slice(0, 7) , desc: '歌った月' },
+  weekday:      { name: '曜日', kind: 'dim', ordered: true, get: r => '日月火水木金土'[new Date(r.sung_date + 'T00:00:00').getDay()] + '曜' , desc: '曜日' },
+  song:         { name: '曲', kind: 'dim', get: r => r.title , desc: '曲名（履歴表記。歌い手違いは別レコード）' },
+  artist:       { name: 'アーティスト', kind: 'dim', get: r => r.artist , desc: 'アーティスト（履歴表記）' },
+  genre:        { name: 'ジャンル', kind: 'dim', get: r => r.genre || '未分類' , desc: 'ジャンル（まだ未付与）' },
+  language:     { name: '言語', kind: 'dim', get: r => r.language || '未分類' , desc: '言語（まだ未付与）' },
+  decade:       { name: '年代（派生）', kind: 'dim', ordered: true, get: r => r.release_year ? Math.floor(r.release_year / 10) * 10 + '年代' : '未分類' , desc: 'リリース年から作った10年刻みの年代' },
+  is_first:     { name: '初回/リピート（派生）', kind: 'dim', get: r => r.is_first ? '初回' : 'リピート' , desc: 'その曲を初めて歌った歌唱かどうか' },
+  pos_bin:      { name: 'セッション内位置%（派生）', kind: 'dim', ordered: true, get: r => r.pos_bin , desc: 'セッション内の曲順（10%刻み）' },
+  key_change:   { name: 'キー変更', kind: 'num', ordered: true, get: r => r.key_change , desc: 'キー変更（±）' },
+  release_year: { name: 'リリース年', kind: 'num', ordered: true, get: r => r.release_year , desc: 'リリース年（まだ未付与）' },
+  bpm:          { name: 'BPM', kind: 'num', get: r => r.bpm , desc: 'テンポ（まだ未付与）' },
+  duration_sec: { name: '再生時間(秒)', kind: 'num', get: r => r.duration_sec , desc: '曲の長さ・秒（まだ未付与）' },
+  pos_pct:      { name: 'セッション内位置%（数値・派生）', kind: 'num', ordered: true, get: r => r.pos_pct , desc: 'セッション内の曲順位置（0〜100%）' },
+  repeat_gap:   { name: 'リピート間隔(日・派生）', kind: 'num', ordered: true, get: r => r.repeat_gap , desc: '前回その曲を歌ってからの日数' },
+  sing_count:   { name: 'その曲の通算回数（派生）', kind: 'num', get: r => r.song_total , desc: 'その曲の通算歌唱回数' },
 };
 const DIM_KEYS = Object.keys(FIELDS).filter(k => FIELDS[k].kind === 'dim');
 const NUM_KEYS = Object.keys(FIELDS).filter(k => FIELDS[k].kind === 'num');
@@ -429,6 +430,19 @@ function readBuilder() {
   return { id: 'c' + Date.now(), type, title: $('b-title').value.trim(), slots, filters };
 }
 
+/* ---------- 変数一覧（？で展開） ---------- */
+function renderHelp() {
+  const rows = Object.values(FIELDS).map(f => [
+    f.name.replace(/（派生）/g, ''),
+    f.desc || '',
+    f.ordered ? '○' : '―',
+    '○',
+    '○',
+  ]);
+  $('b-help-body').innerHTML = tableHTML(['変数名', '説明', '時系列系', 'カテゴリ', 'ラベル'], rows)
+    + '<p class="muted">カテゴリ＝棒のカテゴリ・円の分割など「分類」に使える／ラベル＝凡例（系列分け）に使える／時系列系＝折れ線のX軸に使える（順序に意味があるものだけ）</p>';
+}
+
 /* ---------- リアルタイムプレビュー ---------- */
 let previewInstance = null;
 function updatePreview() {
@@ -476,7 +490,7 @@ function render() {
       o.value = id; o.textContent = spans ? `${s} → ${e}（日跨ぎ）` : s;
       pick.appendChild(o);
     });
-  renderSession(); renderSearch(); renderBuilderSlots(); renderChartList();
+  renderSession(); renderSearch(); renderBuilderSlots(); renderChartList(); renderHelp();
 }
 function renderSession() {
   const r = query(`SELECT sg.sung_date, sg.listed_title, sg.listed_artist,
@@ -513,6 +527,10 @@ async function loadFromBytes(bytes) {
 $('file').addEventListener('change', async ev => { const f = ev.target.files[0]; if (f) await loadFromBytes(await f.arrayBuffer()); });
 $('sessionpick').addEventListener('change', renderSession);
 $('q').addEventListener('input', renderSearch);
+$('b-help').addEventListener('click', () => {
+  const el = $('b-help-body');
+  el.style.display = el.style.display === 'none' ? '' : 'none';
+});
 $('b-type').addEventListener('change', renderBuilderSlots);
 $('b-slots').addEventListener('change', updatePreview);
 $('b-filters').addEventListener('change', updatePreview);
