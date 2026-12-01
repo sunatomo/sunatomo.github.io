@@ -131,6 +131,9 @@ const FIELDS = {
   pos_pct:      { name: 'セッション内位置%（数値・派生）', kind: 'num', ordered: true, get: r => r.pos_pct , desc: 'セッション内の曲順位置（0〜100%）' },
   repeat_gap:   { name: 'リピート間隔(日・派生）', kind: 'num', ordered: true, get: r => r.repeat_gap , desc: '前回その曲を歌ってからの日数' },
   sing_count:   { name: 'その曲の通算回数（派生）', kind: 'num', get: r => r.song_total , desc: 'その曲の通算歌唱回数' },
+  mora_count:   { name: 'モーラ数', kind: 'num', get: r => r.mora_count , desc: '歌詞の総モーラ数（判明分のみ・130曲）' },
+  mora_lines:   { name: '歌詞行数', kind: 'num', get: r => r.mora_lines , desc: '歌詞の行数（判明分のみ）' },
+  mora_density: { name: 'モーラ密度（モーラ/秒・派生）', kind: 'num', get: r => (r.mora_count && r.duration_sec) ? Math.round(r.mora_count / r.duration_sec * 100) / 100 : null , desc: 'モーラ数÷再生時間。歌詞の詰まり具合' },
 };
 const DIM_KEYS = Object.keys(FIELDS).filter(k => FIELDS[k].kind === 'dim');
 const NUM_KEYS = Object.keys(FIELDS).filter(k => FIELDS[k].kind === 'num');
@@ -192,16 +195,18 @@ function buildRows() {
   const r = query(`SELECT sg.sung_date, sg.seq_in_date, sg.key_change,
                           s.title, a.name AS artist, s.genre, s.language, s.release_year, s.bpm, s.duration_sec,
                           COALESCE(s.canonical_song_id, s.song_id) AS canon,
-                          sess.session_id, sess.start_date, sess.end_date, sess.spans_midnight, a.vocal_gender
+                          sess.session_id, sess.start_date, sess.end_date, sess.spans_midnight, a.vocal_gender,
+                          cs.mora_count, cs.mora_lines
                    FROM singings sg
                    JOIN songs s ON s.song_id = sg.song_id
+                   JOIN songs cs ON cs.song_id = COALESCE(s.canonical_song_id, s.song_id)
                    JOIN artists a ON a.artist_id = s.artist_id
                    JOIN sessions sess ON sess.session_id = sg.session_id`);
   ROWS = r.rows.map(v => ({
     sung_date: v[0], seq_in_date: v[1], key_change: v[2], title: v[3], artist: v[4],
     genre: v[5], language: v[6], release_year: v[7], bpm: v[8], duration_sec: v[9],
     canon: v[10], session_id: v[11],
-    session_label: v[12], vocal_gender: v[15],
+    session_label: v[12], vocal_gender: v[15], mora_count: v[16], mora_lines: v[17],
   }));
   /* セッション内の時系列順: 日付ASC・その日の中は表示順の逆（seq DESC） */
   const bySession = {};
