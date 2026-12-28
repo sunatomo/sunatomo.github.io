@@ -654,7 +654,7 @@ async function loadFromBytes(bytes) {
 }
 (async () => {
   try {
-    const res = await fetch('karaoke.db');
+    const res = await fetch('karaoke.db?v=' + Date.now());
     if (!res.ok) throw new Error('karaoke.db が見つかりません');
     await loadFromBytes(await res.arrayBuffer());
   } catch (e) {
